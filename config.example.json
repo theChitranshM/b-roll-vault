@@ -1,0 +1,44 @@
+{
+  "name": "B-roll Vault",
+  "tagline": "Search your life's footage",
+  "library": "~/Pictures/Vault Library",
+  "exclude": [
+    "00_INBOX",
+    "_unusable",
+    ".Trash"
+  ],
+  "data": "data",
+  "port": 8787,
+  "export_dir": "~/Movies/Vault",
+  "accent": "#ff5a36",
+  "adapters": [],
+  "chapters": [
+    {
+      "name": "travel",
+      "color": "#22c55e",
+      "match": "airport|flight|airplane|highway|road trip|train|ferry|hotel|suitcase"
+    },
+    {
+      "name": "work",
+      "color": "#3b82f6",
+      "match": "laptop|office|desk|monitor|coding|meeting"
+    },
+    {
+      "name": "friends",
+      "color": "#f59e0b",
+      "match": "friends|party|group|crowd"
+    },
+    {
+      "name": "everyday",
+      "color": "#94a3b8"
+    }
+  ],
+  "examples": [
+    "sunset",
+    "friends laughing",
+    "my desk setup",
+    "coffee",
+    "night city",
+    "dog"
+  ]
+}

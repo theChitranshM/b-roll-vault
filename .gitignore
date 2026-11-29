@@ -1,0 +1,9 @@
+data/
+config.json
+tools/embed
+tools/vision
+__pycache__/
+*.pyc
+.DS_Store
+assets/Vault.iconset/
+SPEC.personal.md

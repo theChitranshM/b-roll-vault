@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Vault launcher: starts the local server (if it isn't running) and opens the app. Usage: ./vault [tab]
+cd "$(dirname "$0")"
+PY=python3; [ -x .venv/bin/python ] && PY=.venv/bin/python; [ -n "$VAULT_PYTHON" ] && PY=$VAULT_PYTHON
+PORT=$($PY -c "import sys;sys.path.insert(0,'.');from core.config import load;print(load()['port'])" 2>/dev/null || echo 8787)
+if ! curl -s -m 2 -o /dev/null "http://127.0.0.1:$PORT/api/config"; then
+  mkdir -p data; nohup $PY server/vault.py > data/server.log 2>&1 &
+  for i in {1..60}; do curl -s -m 1 -o /dev/null "http://127.0.0.1:$PORT/api/config" && break; sleep 0.5; done
+fi
+open "http://localhost:$PORT/${1:+#$1}"

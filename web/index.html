@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B-roll Vault</title>
+<style>
+:root{--bg:#0d0e10;--panel:#16181c;--panel2:#1d2025;--line:#2a2e35;--fg:#eceef2;--mut:#8b919c;--acc:#ff5a36;--acc2:#ffb020;--ok:#2fbf71;--chip:#22262d;}
+@media (prefers-color-scheme:light){:root{--bg:#f6f6f4;--panel:#fff;--panel2:#f0f0ee;--line:#e2e2de;--fg:#141518;--mut:#6b7079;--chip:#ecece8}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+a{color:inherit}button,input,select,textarea{font:inherit;color:inherit}
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:18px;padding:10px 20px;max-width:1600px;margin:0 auto}
+.logo{font-weight:800;letter-spacing:-.02em;font-size:18px;display:flex;align-items:center;gap:8px}.logo i{width:12px;height:12px;border-radius:3px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:inline-block}
+nav{display:flex;gap:2px;overflow-x:auto}nav button{background:none;border:0;padding:7px 12px;border-radius:8px;color:var(--mut);cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--chip);color:var(--fg)}nav button:hover{color:var(--fg)}
+.count{margin-left:auto;color:var(--mut);font-size:12px;white-space:nowrap}
+main{max-width:1600px;margin:0 auto;padding:18px 20px 80px}
+.view{display:none}.view.on{display:block}
+.hero{display:flex;flex-direction:column;gap:12px;margin:6px 0 14px}
+.sbox{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px 6px 4px 16px}
+.sbox input{flex:1;border:0;background:none;outline:none;font-size:18px;padding:12px 0}
+.btn{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;white-space:nowrap}.btn:hover{border-color:var(--mut)}
+.btn.acc{background:var(--acc);border-color:var(--acc);color:#fff}.btn.sm{padding:4px 9px;font-size:12px;border-radius:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips select,.chips input{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12px}
+.chip{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer;user-select:none}.chip.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.examples{color:var(--mut);font-size:12px}.examples a{cursor:pointer;text-decoration:underline dotted;margin-right:10px}
+.meta{color:var(--mut);font-size:12px;margin:6px 2px 10px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.card{position:relative;border-radius:10px;overflow:hidden;background:var(--panel2);cursor:pointer;aspect-ratio:3/4;outline:2px solid transparent}
+.card:hover,.card.sel,.card.kb{outline-color:var(--acc)}.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .ov{position:absolute;inset:auto 0 0 0;padding:16px 7px 6px;background:linear-gradient(transparent,#000b);color:#fff;font-size:11px;line-height:1.3}
+.card .ov b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{position:absolute;top:6px;left:6px;display:flex;gap:4px}.badge span{background:#000a;color:#fff;border-radius:5px;padding:1px 5px;font-size:10px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;vertical-align:middle}
+.used{position:absolute;top:6px;right:6px;background:var(--ok);color:#fff;border-radius:5px;padding:1px 5px;font-size:10px}
+.drawer{position:fixed;inset:0;z-index:50;display:none;background:#0009}.drawer.on{display:flex;justify-content:flex-end}
+.dpanel{width:min(760px,100%);height:100%;overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:18px 20px 60px}
+.dhead{display:flex;gap:10px;align-items:center;margin-bottom:10px}.dhead h2{margin:0;font-size:18px;flex:1}
+.dmedia{background:#000;border-radius:12px;overflow:hidden;display:flex;justify-content:center;max-height:62vh}.dmedia img,.dmedia video{max-width:100%;max-height:62vh;display:block}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;margin:14px 0;font-size:13px}.kv div:nth-child(odd){color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:22px 0 8px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:96px;gap:6px;overflow-x:auto;padding-bottom:6px}.strip .card{aspect-ratio:3/4}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.tl{display:flex;flex-direction:column;gap:3px}.tlrow{display:grid;grid-template-columns:52px 1fr;gap:10px;align-items:center}
+.tlmonths{display:grid;grid-template-columns:repeat(12,1fr);gap:3px}.tlm{height:34px;border-radius:5px;background:var(--panel2);cursor:pointer;display:flex;flex-direction:column-reverse;overflow:hidden;position:relative}.tlm i{min-height:2px}
+.tlm:hover{outline:2px solid var(--acc)}.tlm i{display:block}.tlm em{position:absolute;inset:0;font-size:9px;color:var(--mut);font-style:normal;padding:2px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.chapters{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.chap{border-radius:12px;padding:12px;background:var(--panel2);cursor:pointer;border-left:5px solid}.chap b{display:block;font-size:15px}.chap span{color:var(--mut);font-size:12px}
+.kitline{border-top:1px solid var(--line);padding:12px 0}.kitline p{margin:0 0 8px;font-weight:600}
+.kitline .strip{grid-auto-columns:120px}.kitline .card.pick{outline-color:var(--ok)}
+textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}.stat{background:var(--panel2);border-radius:12px;padding:14px}
+.stat b{display:block;font-size:28px;letter-spacing:-.02em}.stat span{color:var(--mut);font-size:12px}
+.bars{display:flex;flex-direction:column;gap:5px}.bar{display:grid;grid-template-columns:160px 1fr 54px;gap:8px;align-items:center;font-size:12px}
+.bar div{height:10px;border-radius:5px;background:var(--acc)}.bar span:last-child{color:var(--mut);text-align:right}
+#map{height:68vh;border-radius:14px;border:1px solid var(--line)}
+.ops pre{background:var(--panel2);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;max-height:260px;overflow:auto}
+.rules li{margin:4px 0}.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;z-index:99;display:none}
+.wall{position:fixed;inset:0;z-index:60;background:#000;display:none;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:2px;overflow:auto}
+.wall.on{display:grid}.wall img{width:100%;aspect-ratio:3/4;object-fit:cover;animation:fi .6s both}@keyframes fi{from{opacity:0;transform:scale(1.05)}}
+.wall .cap{position:fixed;left:24px;bottom:24px;color:#fff;font-size:42px;font-weight:800;letter-spacing:-.03em;text-shadow:0 4px 30px #000}
+.empty{color:var(--mut);padding:40px;text-align:center}
+@media (max-width:700px){.top{flex-wrap:wrap}.count{display:none}.bar{grid-template-columns:100px 1fr 40px}.kv{grid-template-columns:90px 1fr}}
+</style>
+</head>
+<body>
+<header><div class="top">
+  <div class="logo"><i></i><span id="appname">B-roll Vault</span></div>
+  <nav id="nav"></nav>
+  <div class="count" id="count"></div>
+</div></header>
+<main>
+  <!-- SEARCH -->
+  <section class="view" id="v-search">
+    <div class="hero">
+      <div class="sbox"><input id="q" placeholder="Search your life in plain English…" autocomplete="off">
+        <button class="btn" id="surprise" title="Random wall">Surprise me</button><button class="btn acc" id="go">Search</button></div>
+      <div class="chips" id="filters"></div>
+      <div class="examples" id="examples"></div>
+    </div>
+    <div class="meta"><span id="rmeta"></span><span style="margin-left:auto"></span><button class="btn sm" id="selall">Select all</button><button class="btn sm" id="tobin">Add selected to bin</button><button class="btn sm" id="toedits">Copy selected to Edits</button><button class="btn sm" id="shotlist">Shot list</button></div>
+    <div class="grid" id="results"></div>
+    <div class="row" style="justify-content:center"><button class="btn" id="more" style="display:none">Load more</button></div>
+  </section>
+
+  <!-- STORY -->
+  <section class="view" id="v-story">
+    <div class="panel"><div class="row" style="align-items:center;margin:0"><b style="font-size:16px">Your life, month by month</b><span style="flex:1"></span><button class="btn sm" id="otd">On this day</button><button class="btn sm" id="playwall">Play life wall</button></div>
+      <div class="legend" id="legend" style="margin:10px 0"></div><div class="tl" id="timeline"></div></div>
+    <div class="panel"><b style="font-size:16px">Chapters</b><p class="examples" style="margin:4px 0 12px">Click a chapter to see it. Drag the order in the arc builder below to plan a story.</p><div class="chapters" id="chapters"></div></div>
+    <div class="panel"><div class="row" style="align-items:center;margin:0"><b style="font-size:16px">Arc builder</b><span class="examples">best shots per chapter, spread across time</span><span style="flex:1"></span>
+      <label class="examples">per chapter <input id="arcper" type="number" value="6" min="2" max="20" style="width:52px" class="btn sm"></label><button class="btn acc sm" id="arcgo">Build arc</button></div>
+      <div class="chips" id="arcchips" style="margin:10px 0"></div><div id="arc"></div></div>
+  </section>
+
+  <!-- KIT -->
+  <section class="view" id="v-kit">
+    <div class="panel"><b style="font-size:16px">Script → B-roll</b><p class="examples" style="margin:4px 0 10px">Paste a script: one VO line per line. Each line gets B-roll by meaning, skipping clips already used. Click to pick, then copy the picks to Edits or make a shot list.</p>
+      <textarea id="kittext" placeholder="One voice-over line per line, e.g.&#10;I packed everything into two suitcases.&#10;The first month was instant noodles and code.&#10;Now I build things for a living."></textarea>
+      <div class="row"><select id="kitorient" class="btn"><option value="">any orientation</option><option value="vertical">vertical only</option><option value="horizontal">horizontal only</option></select>
+        <label class="chip on" id="kitunused">unused only</label><input id="kitproject" class="btn" placeholder="project name (for Edits folder)"><span style="flex:1"></span>
+        <button class="btn acc" id="kitgo">Match B-roll</button><button class="btn" id="kitexport">Copy picks to Edits</button><button class="btn" id="kitlist">Shot list</button></div></div>
+    <div id="kitout"></div>
+  </section>
+
+  <!-- BINS -->
+  <section class="view" id="v-bins"><div class="panel"><b style="font-size:16px">Bins</b><p class="examples">Collections for reels in progress. Add from any card (hover → B) or the item view.</p><div class="chips" id="binlist"></div></div><div id="binview"></div></section>
+
+  <!-- TIDY -->
+  <section class="view" id="v-tidy"><div class="panel"><b style="font-size:16px">Near-duplicates</b><p class="examples">Shots that look almost identical (on-device look vectors). Keep the best one in your edits; nothing is deleted from here.</p><div id="tidymeta" class="examples"></div></div><div id="tidy"></div></section>
+
+  <!-- MAP -->
+  <section class="view" id="v-map"><div id="map"></div><div class="panel" style="margin-top:14px"><b>Top places</b><div class="bars" id="places" style="margin-top:10px"></div></div></section>
+
+  <!-- STATS -->
+  <section class="view" id="v-stats"><div class="stats" id="statcards"></div>
+    <div class="panel" style="margin-top:14px"><b>By year</b><div class="bars" id="byyear" style="margin-top:10px"></div></div>
+    <div class="panel"><b>By chapter</b><div class="bars" id="bychapter" style="margin-top:10px"></div></div>
+    <div class="panel"><b>What you film most</b><div class="bars" id="bysub" style="margin-top:10px"></div></div>
+    <div class="panel"><b>Light & time of day</b><div class="bars" id="bylight" style="margin-top:10px"></div></div>
+    <div class="panel"><b>Biggest days</b><div class="bars" id="bydays" style="margin-top:10px"></div></div></section>
+
+  <!-- OPS -->
+  <section class="view ops" id="v-ops">
+    <div class="panel"><b style="font-size:16px">Ingest</b><p class="examples">New footage: iPhone over USB or a DJI/SD card lands in Drive <code>00_INBOX</code> (copied + verified, sources never touched) → tagged by cheap models → filed with a BR-ID into its year folder → indexed here.</p>
+      <div class="row"><button class="btn acc" data-op="rebuild-index">Rescan library (thumbnails + AI tags + index)</button><button class="btn" data-op="rebuild-fast">Quick re-index</button><span id="phoneops"></span></div>
+      <div id="opsstate"></div></div>
+    <div class="panel"><b style="font-size:16px">Phone clean-up</b><div id="phone"></div><h3>Rules (baked in)</h3><ul class="rules" id="rules"></ul><h3>Review pages</h3><div class="chips" id="reviews"></div><h3>Delete log</h3><pre id="dlog"></pre></div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer"><div class="dpanel" id="dpanel"></div></div>
+<div class="wall" id="wall"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const api=(p,b)=>fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{}).then(r=>r.json());
+const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let CFGJ={chapters:[]};const CH=c=>(CFGJ.chapters.find(x=>x.name===c)||{}).color||'#94a3b8', nice=c=>(c||'').replace(/^\d+_/,'').replace(/-/g,' ').toLowerCase();
+const VIEWS=[['search','Search'],['story','Story'],['kit','Script → B-roll'],['bins','Bins'],['tidy','Duplicates'],['map','Map'],['stats','Stats'],['ops','Library']];
+let FACETS={}, STATE={q:'',f:{},offset:0,items:[],sel:new Set()}, KIT={picks:{}}, curView;
+
+$('#nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}">${n}</button>`).join('');
+$('#nav').onclick=e=>{const v=e.target.dataset.v;if(v)show(v)};
+function show(v){curView=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  history.replaceState(null,'','#'+v);({story:loadStory,stats:loadStats,map:loadMap,bins:loadBins,ops:loadOps,tidy:loadTidy}[v]||(()=>{}))()}
+
+function cardHTML(it,opts={}){return `<div class="card${STATE.sel.has(it.id)?' sel':''}" data-id="${it.id}" title="${esc(it.shot)}">
+  <img loading="lazy" src="/thumb/${it.id}" alt="">
+  <div class="badge"><span><i class="dot" style="background:${CH(it.chapter)}"></i> ${it.year}</span>${it.kind==='Videos'?`<span>▶ ${Math.round(it.dur)}s</span>`:''}${it.him?'<span>me</span>':''}</div>
+  ${it.used?'<div class="used">used</div>':''}<div class="ov"><b>${esc(it.shot)}</b>${esc(it.id)} · ${esc(nice(it.sub))}</div></div>`}
+function bindCards(root,list){root.onclick=e=>{const c=e.target.closest('.card');if(!c)return;
+  if(e.metaKey||e.shiftKey){STATE.sel.has(c.dataset.id)?STATE.sel.delete(c.dataset.id):STATE.sel.add(c.dataset.id);c.classList.toggle('sel');return}
+  openItem(c.dataset.id)}}
+
+// ---------- search ----------
+
+$('#examples').onclick=e=>{if(e.target.tagName==='A'){$('#q').value=e.target.textContent;run()}};
+function filtersUI(){const f=FACETS;
+  $('#filters').innerHTML=`
+  <span class="chip" data-k="kind" data-v="Videos">Videos</span><span class="chip" data-k="kind" data-v="Photos">Photos</span><span class="chip" data-k="him" data-v="1">${CFGJ.me?"Me in it":"People"}</span>
+  <span class="chip" data-k="orient" data-v="vertical">Vertical</span><span class="chip" data-k="unused" data-v="1">Unused</span>
+  <select data-k="chapter"><option value="">Any chapter</option>${f.chapters.map(c=>`<option>${c}</option>`).join('')}</select>
+  <select data-k="category"><option value="">Any category</option>${f.categories.map(([c,n])=>`<option value="${c}">${nice(c)} (${n})</option>`).join('')}</select>
+  <select data-k="year_from"><option value="">From</option>${f.years.map(y=>`<option>${y}</option>`).join('')}</select>
+  <select data-k="year_to"><option value="">To</option>${f.years.map(y=>`<option>${y}</option>`).join('')}</select>
+  <select data-k="light"><option value="">Any light</option>${f.light.map(([l])=>`<option>${l}</option>`).join('')}</select>
+  <select data-k="place"><option value="">Any place</option>${f.places.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
+  <select data-k="sort"><option value="">Best match / newest</option><option value="oldest">Oldest first</option><option value="random">Random</option></select>
+  <span class="chip" id="clearf">Clear</span>`;
+  $('#filters').onclick=e=>{const c=e.target.closest('.chip');if(!c)return;if(c.id==='clearf'){STATE.f={};filtersUI();return run()}
+    const k=c.dataset.k;if(STATE.f[k]===c.dataset.v)delete STATE.f[k];else STATE.f[k]=c.dataset.v;c.classList.toggle('on');run()};
+  $('#filters').onchange=e=>{const k=e.target.dataset.k;e.target.value?STATE.f[k]=e.target.value:delete STATE.f[k];run()};
+  $$('#filters .chip[data-k]').forEach(c=>c.classList.toggle('on',STATE.f[c.dataset.k]===c.dataset.v));
+  $$('#filters select').forEach(s=>s.value=STATE.f[s.dataset.k]||'')}
+async function run(append){STATE.q=$('#q').value.trim();if(!append){STATE.offset=0;STATE.items=[];$('#rmeta').textContent='Searching…'}
+  const p=new URLSearchParams({q:STATE.q,limit:120,offset:STATE.offset,...STATE.f});const t0=performance.now();const d=await api('/api/search?'+p);
+  STATE.items=STATE.items.concat(d.items);STATE.offset+=d.items.length;
+  $('#rmeta').textContent=`${d.total.toLocaleString()} results · ${Math.round(performance.now()-t0)} ms${STATE.q?` · “${STATE.q}”`:''}`;
+  $('#results').innerHTML=STATE.items.length?STATE.items.map(cardHTML).join(''):'<div class="empty">Nothing yet. Try fewer words or clear filters.</div>';
+  $('#more').style.display=STATE.offset<d.total?'inline-block':'none';location.hash='search';}
+$('#go').onclick=()=>run();$('#q').onkeydown=e=>{if(e.key==='Enter')run()};$('#more').onclick=()=>run(true);
+$('#surprise').onclick=()=>{STATE.f.sort='random';$('#q').value='';filtersUI();run()};
+bindCards($('#results'));
+$('#selall').onclick=()=>{STATE.items.forEach(i=>STATE.sel.add(i.id));$$('#results .card').forEach(c=>c.classList.add('sel'));toast(STATE.sel.size+' selected')};
+$('#tobin').onclick=async()=>{if(!STATE.sel.size)return toast('Cmd-click cards to select');const n=prompt('Bin name');if(!n)return;await api('/api/bins/add',{name:n,ids:[...STATE.sel]});toast(`Added ${STATE.sel.size} to “${n}”`)};
+$('#toedits').onclick=()=>exportIds([...STATE.sel]);
+$('#shotlist').onclick=()=>shotlist([...STATE.sel].length?[...STATE.sel]:STATE.items.slice(0,30).map(i=>i.id));
+async function exportIds(ids,project){if(!ids.length)return toast('Select something first (Cmd-click)');project=project||prompt('Edits project folder name','vault-'+new Date().toISOString().slice(0,10));if(!project)return;
+  const {job}=await api('/api/export',{ids,project});toast('Copying to ~/Movies/Vault/'+project+'…');
+  const poll=setInterval(async()=>{const s=await api('/api/export/'+job);if(s.done>=s.total){clearInterval(poll);toast(`Copied ${s.total-s.errors.length}/${s.total} to Edits folder`)}},1500)}
+async function shotlist(ids){const d=await api('/api/shotlist',{ids});await navigator.clipboard.writeText(d.markdown).catch(()=>{});toast('Shot list copied ('+ids.length+')')}
+
+// ---------- item ----------
+async function openItem(id){const it=await api('/api/item/'+id);const vid=it.kind==='Videos';
+  $('#dpanel').innerHTML=`<div class="dhead"><h2>${esc(it.shot||it.id)}</h2><button class="btn sm" id="dclose">Close</button></div>
+  <div class="dmedia" id="dmedia"><img src="${!vid && /\.(jpe?g|png|webp|gif)$/i.test(it.name)?'/media/'+it.id:'/thumb/'+it.id}" onerror="this.onerror=null;this.src='/thumb/${it.id}'"></div>
+  <div class="row">${vid?'<button class="btn acc sm" id="dplay">▶ Play (streams from Drive)</button>':''}
+   <button class="btn sm" id="dlike">${it.liked?'★ Liked':'☆ Like'}</button><button class="btn sm" id="dbin">+ Bin</button><button class="btn sm" id="dused">Mark used</button>
+   <button class="btn sm" id="dedits">Copy to Edits</button><button class="btn sm" id="dreveal">Show in Finder</button><a class="btn sm" href="${esc(it.drive)}" target="_blank">Open in Drive</a>
+   <button class="btn sm" id="dcopy">Copy ID</button></div>
+  <div class="kv">
+   <div>ID</div><div>${it.id} · ${esc(it.name)}</div><div>Chapter</div><div><i class="dot" style="background:${CH(it.chapter)}"></i> ${esc(it.chapter)}</div>
+   <div>Folder</div><div>${esc(nice(it.category))} / ${esc(nice(it.sub))}</div><div>When</div><div>${esc(it.date.replace('T',' '))} · ${esc(it.season)} ${esc(it.tod)}</div>
+   <div>Where</div><div>${esc(it.place||it.area||'—')}${it.lat?` · <a target="_blank" href="https://maps.google.com/?q=${it.lat},${it.lon}">map</a>`:''}</div>
+   <div>Look</div><div>${esc([it.light,it.framing,it.move,it.orient].filter(Boolean).join(' · '))}</div>
+   <div>Mood / beat</div><div>${esc([it.mood,it.beat].filter(Boolean).join(' · ')||'—')}</div>
+   <div>Tech</div><div>${it.w}×${it.h}${it.fps?` · ${Math.round(it.fps)} fps`:''}${vid?` · ${it.dur}s · audio ${it.audio?'yes':'no'}`:''} · ${(it.size/1e6).toFixed(1)} MB</div>
+   <div>Quality</div><div>${esc(it.quality||'—')}</div><div>Notes</div><div>${esc(it.notes||'—')}</div>
+   <div>Seen by Vision</div><div>${esc(it.labels||'—')}${it.faces?` · ${it.faces} face${it.faces>1?'s':''}`:''}</div>
+   ${it.ocr?`<div>Text in it</div><div>${esc(it.ocr.slice(0,300))}</div>`:''}
+   <div>${CFGJ.me?'Me in it':'People'}</div><div>${(CFGJ.me?it.him:it.faces)?'yes':'no'}</div><div>Used in</div><div>${esc((it.used_in||[]).join(', ')||'—')}</div><div>Bins</div><div>${esc((it.bins||[]).join(', ')||'—')}</div></div>
+  <h3>More like this</h3><div class="strip" id="dsim">${it.similar.map(cardHTML).join('')}</div>
+  <h3>Looks like this</h3><div class="strip" id="dlook">${(it.looks_like||[]).map(cardHTML).join('')||'<span class="examples">no look vector yet</span>'}</div>
+  ${(it.dups||[]).length?`<h3>Near-duplicates (${it.dups.length})</h3><div class="strip" id="ddup">${it.dups.map(cardHTML).join('')}</div>`:''}
+  <h3>Same day (${it.same_day.length})</h3><div class="strip" id="dday">${it.same_day.map(cardHTML).join('')||'<span class="examples">nothing else that day</span>'}</div>`;
+  $('#drawer').classList.add('on');
+  $('#dclose').onclick=closeItem;bindCards($('#dsim'));bindCards($('#dday'));bindCards($('#dlook'));$('#ddup')&&bindCards($('#ddup'));
+  if(vid)$('#dplay').onclick=()=>{$('#dmedia').innerHTML=`<video src="/media/${it.id}" controls autoplay playsinline poster="/thumb/${it.id}"></video>`};
+  $('#dlike').onclick=async()=>{await api('/api/note',{id:it.id,liked:!it.liked});openItem(it.id)};
+  $('#dbin').onclick=async()=>{const n=prompt('Bin name');if(n){await api('/api/bins/add',{name:n,id:it.id});toast('Added to '+n)}};
+  $('#dused').onclick=async()=>{const p=prompt('Used in which reel/project?');if(p){await api('/api/used',{id:it.id,project:p});openItem(it.id)}};
+  $('#dedits').onclick=()=>exportIds([it.id]);$('#dreveal').onclick=()=>api('/api/reveal/'+it.id);
+  $('#dcopy').onclick=()=>{navigator.clipboard.writeText(it.id);toast('Copied '+it.id)};}
+function closeItem(){$('#drawer').classList.remove('on');$('#dmedia')&&($('#dmedia').innerHTML='')}
+$('#drawer').onclick=e=>{if(e.target.id==='drawer')closeItem()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeItem();$('#wall').classList.remove('on')}
+  if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){e.preventDefault();show('search');$('#q').focus()}});
+
+// ---------- story ----------
+async function loadStory(){if(loadStory.done)return;loadStory.done=1;const tl=await api('/api/timeline');
+  $('#legend').innerHTML=FACETS.chapters.map(c=>`<span><i class="dot" style="background:${CH(c)}"></i> ${c}</span>`).join('');
+  const byYear={};tl.forEach(m=>{(byYear[m.month.slice(0,4)]=byYear[m.month.slice(0,4)]||{})[m.month.slice(5,7)]=m});
+  const max=Math.max(...tl.map(m=>m.total));
+  $('#timeline').innerHTML=Object.keys(byYear).sort().map(y=>`<div class="tlrow"><b>${y}</b><div class="tlmonths">${Array.from({length:12},(_,i)=>{const mm=String(i+1).padStart(2,'0'),m=byYear[y][mm];
+    if(!m)return `<div class="tlm" style="opacity:.35"></div>`;
+    const h=Object.entries(m.chapters).sort((a,b)=>b[1]-a[1]).map(([c,n])=>`<i style="flex:${n} 0 0;background:${CH(c)}"></i>`).join('');
+    return `<div class="tlm" data-m="${y}-${mm}" title="${y}-${mm}: ${m.total} items · ${Object.entries(m.chapters).map(([c,n])=>c+' '+n).join(', ')}" style="opacity:${(.35+.65*Math.sqrt(m.total/max)).toFixed(2)}">${h}<em>${['J','F','M','A','M','J','J','A','S','O','N','D'][i]}</em></div>`}).join('')}</div></div>`).join('');
+  $('#timeline').onclick=e=>{const m=e.target.closest('.tlm')?.dataset.m;if(m){STATE.f={month:m};$('#q').value='';filtersUI();show('search');run()}};
+  const st=await api('/api/stats');const cnt=Object.fromEntries(st.chapters);
+  $('#chapters').innerHTML=FACETS.chapters.map(c=>`<div class="chap" data-c="${c}" style="border-color:${CH(c)}"><b>${c.replace(/-/g,' ')}</b><span>${(cnt[c]||0).toLocaleString()} items</span></div>`).join('');
+  $('#chapters').onclick=e=>{const c=e.target.closest('.chap')?.dataset.c;if(c){STATE.f={chapter:c};$('#q').value='';filtersUI();show('search');run()}};
+  ARC=FACETS.chapters.filter(c=>!['everyday-life','family'].includes(c));renderArcChips()}
+let ARC=[];function renderArcChips(){$('#arcchips').innerHTML=ARC.map((c,i)=>`<span class="chip on" draggable="true" data-i="${i}" style="background:${CH(c)};border-color:${CH(c)};color:#fff">${i+1}. ${c} ✕</span>`).join('')+
+  `<select class="btn sm" id="arcadd"><option value="">+ add chapter</option>${FACETS.chapters.map(c=>`<option>${c}</option>`).join('')}</select>`;
+  $('#arcadd').onchange=e=>{if(e.target.value){ARC.push(e.target.value);renderArcChips()}};
+  $$('#arcchips .chip').forEach(ch=>{ch.onclick=()=>{ARC.splice(+ch.dataset.i,1);renderArcChips()};ch.ondragstart=e=>e.dataTransfer.setData('i',ch.dataset.i);
+    ch.ondragover=e=>e.preventDefault();ch.ondrop=e=>{const a=+e.dataTransfer.getData('i'),b=+ch.dataset.i;const [x]=ARC.splice(a,1);ARC.splice(b,0,x);renderArcChips()}})}
+$('#arcgo').onclick=async()=>{const d=await api('/api/arc',{chapters:ARC,per:+$('#arcper').value});
+  $('#arc').innerHTML=d.map(s=>`<h3><i class="dot" style="background:${CH(s.chapter)}"></i> ${s.chapter} · ${s.count} items</h3><div class="strip">${s.items.map(cardHTML).join('')}</div>`).join('')+
+  `<div class="row"><button class="btn" id="arcbin">Save arc as bin</button><button class="btn" id="arclist">Shot list</button><button class="btn" id="arcedits">Copy arc to Edits</button></div>`;
+  $$('#arc .strip').forEach(s=>bindCards(s));const ids=d.flatMap(s=>s.items.map(i=>i.id));
+  $('#arcbin').onclick=async()=>{const n=prompt('Bin name','Life arc');if(n){await api('/api/bins/add',{name:n,ids});toast('Saved '+ids.length)}};
+  $('#arclist').onclick=()=>shotlist(ids);$('#arcedits').onclick=()=>exportIds(ids)};
+$('#otd').onclick=async()=>{const d=await api('/api/onthisday');STATE.items=d.items;show('search');$('#rmeta').textContent=`On this day (${d.md}) across the years: ${d.items.length}`;
+  $('#results').innerHTML=d.items.map(cardHTML).join('')||'<div class="empty">Nothing shot on this date.</div>';$('#more').style.display='none'};
+$('#playwall').onclick=async()=>{const w=$('#wall');w.innerHTML='';w.classList.add('on');const tl=await api('/api/timeline');
+  const years=[...new Set(tl.map(m=>m.month.slice(0,4)))];
+  for(const y of years){if(!w.classList.contains('on'))break;const d=await api('/api/search?'+new URLSearchParams({years:y,sort:'random',limit:60}));
+    w.innerHTML=`<div class="cap">${y}</div>`+d.items.map((it,i)=>`<img src="/thumb/${it.id}" style="animation-delay:${i*25}ms">`).join('');await new Promise(r=>setTimeout(r,3200))}};
+$('#wall').onclick=()=>$('#wall').classList.remove('on');
+
+// ---------- kit ----------
+$('#kitunused').onclick=e=>e.target.classList.toggle('on');
+$('#kitgo').onclick=async()=>{const lines=$('#kittext').value.split('\n').filter(x=>x.trim());if(!lines.length)return toast('Paste some lines first');
+  $('#kitout').innerHTML='<div class="empty">Matching…</div>';
+  const d=await api('/api/kit',{lines,orient:$('#kitorient').value,unused:$('#kitunused').classList.contains('on'),per:8});KIT.picks={};
+  $('#kitout').innerHTML=d.map((l,n)=>`<div class="kitline"><p>${n+1}. ${esc(l.line)}</p><div class="strip" data-n="${n}">${l.items.map((it,i)=>cardHTML(it).replace('class="card','class="card'+(i===0?' pick':''))).join('')}</div></div>`).join('');
+  d.forEach((l,n)=>{if(l.items[0])KIT.picks[n]=l.items[0].id});
+  $$('#kitout .strip').forEach(s=>{s.onclick=e=>{const c=e.target.closest('.card');if(!c)return;if(e.altKey)return openItem(c.dataset.id);
+    s.querySelectorAll('.card').forEach(x=>x.classList.remove('pick'));c.classList.add('pick');KIT.picks[s.dataset.n]=c.dataset.id}});toast('Click to pick · Alt-click to inspect')};
+$('#kitexport').onclick=()=>exportIds(Object.values(KIT.picks),$('#kitproject').value||undefined);
+$('#kitlist').onclick=()=>shotlist(Object.values(KIT.picks));
+
+// ---------- bins ----------
+async function loadBins(){const b=await api('/api/bins');$('#binlist').innerHTML=b.map(x=>`<span class="chip" data-b="${esc(x.name)}">${esc(x.name)} · ${x.n}</span>`).join('')||'<span class="examples">No bins yet.</span>';
+  $('#binlist').onclick=async e=>{const n=e.target.dataset.b;if(!n)return;const d=await api('/api/bins/'+encodeURIComponent(n));
+    $('#binview').innerHTML=`<div class="row"><b style="font-size:16px">${esc(n)}</b><span style="flex:1"></span><button class="btn sm" id="bl">Shot list</button><button class="btn sm" id="be">Copy to Edits</button></div><div class="grid" id="bgrid">${d.items.map(cardHTML).join('')}</div>`;
+    bindCards($('#bgrid'));const ids=d.items.map(i=>i.id);$('#bl').onclick=()=>shotlist(ids);$('#be').onclick=()=>exportIds(ids,n)}}
+
+// ---------- map ----------
+function needLeaflet(){return window.L?Promise.resolve():new Promise((ok,no)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.append(c);
+  const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=ok;s.onerror=no;document.head.append(s)})}
+let MAP;async function loadMap(){const d=await api('/api/places');
+  $('#places').innerHTML=bars(d.places.map(([p,n])=>[p,n]));
+  if(MAP)return;try{await needLeaflet()}catch(e){$('#map').innerHTML='<div class="empty">Map needs internet (map tiles). Places list below works offline.</div>';return}
+  MAP=L.map('map').setView([35,-20],2);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(MAP);
+  const g=L.featureGroup();d.points.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:5,weight:1,color:'#fff',fillColor:'#ff5a36',fillOpacity:.85})
+    .bindPopup(`<img src="/thumb/${p.id}" style="width:140px;border-radius:8px"><br><b>${esc(p.shot)}</b><br>${p.id} · ${p.year}`).on('dblclick',()=>openItem(p.id)).addTo(g));
+  g.addTo(MAP);if(d.points.length)MAP.fitBounds(g.getBounds(),{padding:[30,30]});setTimeout(()=>MAP.invalidateSize(),100)}
+
+// ---------- stats ----------
+function bars(rows,fmt=x=>x){const m=Math.max(1,...rows.map(r=>r[1]));return rows.map(([k,n,c])=>`<div class="bar"><span>${esc(fmt(k))}</span><div style="width:${100*n/m}%;${c?`background:${c}`:''}"></div><span>${n.toLocaleString()}</span></div>`).join('')}
+async function loadStats(){const s=await api('/api/stats');
+  $('#statcards').innerHTML=[[s.total.toLocaleString(),'things in your vault'],[s.videos.toLocaleString(),'videos'],[s.photos.toLocaleString(),'photos'],[s.hours+' h','of video'],[s.gb+' GB','of footage'],
+    [Math.round(100*s.him/s.total)+'%','with you in it'],[s.first.slice(0,4)+'–'+s.last.slice(0,4),'years covered'],[s.places.length?s.places[0][0]:'—','most filmed place']]
+    .map(([b,t])=>`<div class="stat"><b>${esc(b)}</b><span>${t}</span></div>`).join('');
+  $('#byyear').innerHTML=bars(s.years.filter(([y])=>y<'2100'));$('#bychapter').innerHTML=bars(s.chapters.map(([c,n])=>[c,n,CH(c)]));
+  $('#bysub').innerHTML=bars(s.subs,nice);$('#bylight').innerHTML=bars(s.light.concat(s.tod));$('#bydays').innerHTML=bars(s.busiest_days)}
+
+// ---------- ops ----------
+async function loadOps(){const o=await api('/api/ops');
+  $('#opsstate').innerHTML=`<p class="examples">Library: <code>${esc(o.library)}</code></p><p class="examples">Indexed: <b>${o.items.toLocaleString()}</b> · thumbnails: <b>${o.thumbs.toLocaleString()}</b> · Drive inbox waiting: <b>${o.inbox.length}</b> ${esc((o.thumb_log.slice(-1)[0]||'').slice(0,80))}</p>`+
+    Object.entries(o.ops).map(([k,v])=>`<p class="examples">${k}: started ${v.started}${'exit' in v?` · finished (exit ${v.exit})`:' · running…'}</p>`).join('');
+  $('#phoneops').innerHTML=o.phone_enabled?'<button class="btn" data-op="file-inbox">File tagged inbox items</button> <button class="btn" data-op="catalogue">Rebuild catalogue</button>':'';
+  $$('#phoneops [data-op]').forEach(b=>b.onclick=async()=>{await api('/api/ops/'+b.dataset.op,{});toast(b.textContent+' started');setTimeout(loadOps,800)});
+  $('#phone').closest('.panel').style.display=o.phone_enabled?'':'none';
+  $('#phone').innerHTML=o.phone.items?`<p>Last phone listing <b>${o.phone.listing}</b>: ${o.phone.items.toLocaleString()} items, ${o.phone.gb} GB of photos & videos.</p>`:'<p class="examples">No phone listing yet.</p>';
+  $('#rules').innerHTML=o.rules.map(r=>`<li>${esc(r)}</li>`).join('');
+  $('#reviews').innerHTML=o.reviews.map(r=>`<a class="chip" href="/review/${r}" target="_blank">${r.replace('.html','')}</a>`).join('');
+  $('#dlog').textContent=o.delete_log.join('\n')}
+$$('[data-op]').forEach(b=>b.onclick=async()=>{await api('/api/ops/'+b.dataset.op,{});toast(b.textContent+' started');setTimeout(loadOps,800)});
+
+window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(v&&v!==curView){closeItem();show(v)}});
+// ---------- tidy ----------
+async function loadTidy(){$('#tidy').innerHTML='<div class="empty">Finding look-alikes…</div>';const d=await api('/api/dups');
+  $('#tidymeta').textContent=`${d.total.toLocaleString()} groups of near-identical shots`+(d.total>300?' (showing 300)':'');
+  $('#tidy').innerHTML=d.groups.map(g=>`<div class="kitline"><p>${g.length} shots · ${esc(g[0].date.slice(0,10))}</p><div class="strip">${g.map(cardHTML).join('')}</div></div>`).join('')||'<div class="empty">No near-duplicates found.</div>';
+  $$('#tidy .strip').forEach(s=>bindCards(s))}
+// ---------- keyboard ----------
+document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)||$('#drawer').classList.contains('on'))return;
+  const cards=$$('#v-'+curView+' .grid .card');if(!cards.length)return;let i=cards.findIndex(c=>c.classList.contains('kb'));
+  const cols=Math.max(1,Math.round(cards[0].parentElement.clientWidth/cards[0].clientWidth));
+  const mv={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[e.key];
+  if(mv){e.preventDefault();cards[i]?.classList.remove('kb');i=Math.max(0,Math.min(cards.length-1,(i<0?0:i+mv)));cards[i].classList.add('kb');cards[i].scrollIntoView({block:'nearest'})}
+  if(e.key==='Enter'&&i>=0)openItem(cards[i].dataset.id)});
+// ---------- boot ----------
+(async()=>{CFGJ=await api('/api/config');document.title=CFGJ.name;if(CFGJ.examples?.length)$('#q').placeholder=`Search your life: “${CFGJ.examples.slice(0,3).join('”, “')}”…`;$('#appname').textContent=CFGJ.name;if(CFGJ.accent)document.documentElement.style.setProperty('--acc',CFGJ.accent);
+  $('#examples').innerHTML='Try: '+(CFGJ.examples||[]).map(x=>`<a>${esc(x)}</a>`).join('');FACETS=await api('/api/facets');const s=await api('/api/stats');$('#count').textContent=`${s.total.toLocaleString()} items · ${s.hours} h video · ${s.first.slice(0,4)}–${s.last.slice(0,4)}`;
+  filtersUI();show((location.hash||'#search').slice(1));if(curView==='search')run()})();
+</script>
+</body>
+</html>
