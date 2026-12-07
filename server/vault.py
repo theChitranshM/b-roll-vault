@@ -357,6 +357,13 @@ class H(BaseHTTPRequestHandler):
                 from adapters import phone_pipeline as pp
                 pl = pp.phone_plan(ph) or {}
                 pl['safe'] = pl.get('safe', [])[:400]; pl['pairs'] = len(pl.get('pairs', [])); return self.send(200, pl)
+            if path == '/api/phone/dates':
+                ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
+                if not ph: return self.send(200, {'error': 'no phone adapter configured'})
+                from adapters import phone_pipeline as pp
+                return self.send(200, pp.phone_dates(ph) or {'error': 'no phone listing yet'})
+            if path == '/api/phone/sync':
+                j = ingest.JOBS.get('phone sync'); return self.send(200, j or {})
             if path.startswith('/api/export/'): return self.send(200, EXPORTS.get(path[12:], {}))
             if path.startswith('/api/reveal/'): subprocess.run(['open', '-R', IDX.items[path[12:]]['path']]); return self.send(200, {'ok': 1})
             if path.startswith('/api/open/'): subprocess.run(['open', IDX.items[path[10:]]['path']]); return self.send(200, {'ok': 1})
@@ -391,6 +398,15 @@ class H(BaseHTTPRequestHandler):
                 md = '\n'.join(f"{n+1}. {r['id']} — {r['shot']} ({r['year']}, {r['kind'][:-1].lower()}{', %.0fs' % r['dur'] if r['dur'] else ''}) {r['drive']}" for n, r in enumerate(rows))
                 return self.send(200, {'markdown': md})
             if path.startswith('/api/ops/'): return self.send(200, run_op(path[9:]) or {'error': 'unknown op'})
+            if path == '/api/phone/sync':
+                if 'phone sync' in ingest.JOBS and ingest.JOBS['phone sync']['running']: return self.send(200, {'error': 'already running'})
+                steps = [['python3', '-I', f'{TOOLS}/videos_to_inbox.py'], ['python3', '-I', f'{TOOLS}/photos_to_drive.py']]
+                def work(st):
+                    lst = sorted((f for f in os.listdir(R) if re.fullmatch(r'now\d+\.json', f)), key=lambda f: int(re.findall(r'\d+', f)[0]))[-1]
+                    st['log'].append('Backup uses listing ' + lst + '. Run the phone agent for a fresh listing; nothing is deleted.')
+                    subprocess.run(['python3', '-I', f'{TOOLS}/photos_to_drive.py', lst], cwd=R, capture_output=True, timeout=7200)
+                    st['done'] = 1
+                ingest.job('phone sync', 1, work); return self.send(200, {'started': True})
             if path == '/api/ingest/import':
                 return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
             if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known()))

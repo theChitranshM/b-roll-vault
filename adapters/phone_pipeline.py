@@ -131,3 +131,23 @@ def ledger_seed(opts):
             try: out.append(json.loads(l)['src'])
             except Exception: pass
     return out
+
+
+def phone_dates(opts):
+    """Why the phone's own order looks wrong: capture date vs. the order things landed on the phone (file number = order added)."""
+    import re, datetime as dt
+    R = os.path.expanduser(opts['workdir']); lst = _latest_listing(R)
+    if not lst: return None
+    L = json.load(open(f'{R}/{lst}')); seq = []
+    for r in L:
+        m = re.match(r'IMG_E?(\d{4})\.', r['name'])
+        if m: seq.append((int(m[1]), r['date'], r['name']))
+    seq.sort(); mx = ''; late = []
+    for n, d, nm in seq:
+        if mx and (dt.date.fromisoformat(mx[:10]) - dt.date.fromisoformat(d[:10])).days > 365: late.append((nm, d[:10]))
+        mx = max(mx, d)
+    edge = [r for r in L if r['folder'][:6] != r['date'][:4] + r['date'][5:7]]
+    byyear = {}
+    for nm, d in late: byyear[d[:4]] = byyear.get(d[:4], 0) + 1
+    return {'listing': lst, 'items': len(L), 'added_later_than_captured': len(late), 'by_capture_year': dict(sorted(byyear.items())),
+            'examples': [{'name': n, 'captured': d} for n, d in late[:12]], 'month_edge_zone': len(edge)}
