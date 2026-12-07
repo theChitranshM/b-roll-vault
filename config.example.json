@@ -40,5 +40,48 @@
     "coffee",
     "night city",
     "dog"
+  ],
+  "ingest": {
+    "inbox": "00_INBOX",
+    "min_free_gb": 6,
+    "id_prefix": "BR",
+    "auto_conf": 0.5,
+    "verify_md5": true,
+    "evict_cmd": [],
+    "watch": []
+  },
+  "tidy": {
+    "roots": [
+      "~/Downloads",
+      "~/Movies",
+      "~/Desktop"
+    ],
+    "protect": [
+      "~/Movies/Vault",
+      "~/Library",
+      "~/Applications"
+    ],
+    "min_mb": 50
+  },
+  "ideas": [
+    {
+      "name": "food",
+      "keywords": [
+        "food",
+        "dish",
+        "meal",
+        "dessert",
+        "coffee"
+      ]
+    },
+    {
+      "name": "desk",
+      "keywords": [
+        "laptop",
+        "monitor",
+        "keyboard",
+        "desk"
+      ]
+    }
   ]
 }

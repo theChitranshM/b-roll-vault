@@ -1,7 +1,7 @@
 """Vault server: local search engine + tools over the B-roll library. Stdlib HTTP + SQLite FTS5 + numpy + on-device embeddings.
 Run: ~/ai-video-editor/tools/phone/.venv/bin/python -I server/vault.py   → http://localhost:8787
 Never deletes anything. Export copies into ~/Movies/Vault/<project>/ (the Edits sandbox)."""
-import json, os, re, sqlite3, subprocess, threading, random, shutil, mimetypes, datetime as dt, collections, urllib.parse
+import time, json, os, re, sqlite3, subprocess, threading, random, shutil, mimetypes, datetime as dt, collections, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np
 
@@ -17,7 +17,7 @@ PYTHON = sys.executable
 
 def db():
     c = sqlite3.connect(f'{D}/vault.db', check_same_thread=False); c.row_factory = sqlite3.Row; return c
-DB = db(); LOCK = threading.Lock()
+DB = db(); LOCK = threading.RLock()
 
 class Index:
     def load(self):
@@ -42,6 +42,11 @@ class Embedder:  # one long-running on-device embedding process
         if v is not None: v /= (np.linalg.norm(v) or 1)
         self.cache[text] = v; return v
 EMB = Embedder(); EMB('warm up')
+from core import ingest, autotag, filing, tidy
+MODEL = autotag.Model.load()
+def _reload(): IDX.load(); load_user()
+FILER = filing.make_filer(DB, LOCK, _reload)
+def vision_known(): return autotag.load_vision()
 
 # ---------- query understanding ----------
 WORDS = {'vertical': ('orient', 'vertical'), 'portrait': ('orient', 'vertical'), 'horizontal': ('orient', 'horizontal'), 'landscape': ('orient', 'horizontal'),
@@ -220,6 +225,28 @@ def export(ids, project):
     threading.Thread(target=run, daemon=True).start()
     return job
 
+def ai_meter():
+    rows = DB.execute("select notes from items").fetchall(); total = len(rows)
+    auto = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (auto'))
+    human = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (you'))
+    ev = json.load(open(f'{D}/autotag_eval.json')) if os.path.exists(f'{D}/autotag_eval.json') else None
+    q = ingest.load_queue()
+    vids = DB.execute("select count(*) from items where kind='Videos'").fetchone()[0]
+    return {'total': total, 'auto': auto, 'human': human, 'ai': total - auto - human, 'queue': len(q), 'eval': ev,
+            'model': json.load(open(autotag.META)) if os.path.exists(autotag.META) else None,
+            'tokens_per_video_est': 2000, 'tokens_per_photo_est': 300,
+            'ai_tokens_est': vids * 2000 + (total - vids) * 300, 'saved_tokens_est': (auto + human) * 1200}
+
+def confirm_queue(key, folder, chapter=None, how='you'):
+    q = ingest.load_queue(); it = next((x for x in q if x['key'] == key), None)
+    if not it: return {'error': 'not in queue'}
+    rec = json.load(open(f'{D}/qrec_{key}.json')); rec['path'] = it['path']
+    cat = folder.split('/')[0]
+    row = FILER(rec, {'folder': folder, 'chapter': chapter or it.get('chapter') or '', 'how': how, 'conf': None})
+    with open(autotag.CORR, 'a') as f: f.write(json.dumps({'id': row['id'], 'folder': folder, 'category': cat, 'chapter': row['chapter']}) + '\n')
+    ingest.ledger_add(src=it['path'], state='filed', id=row['id'], how=how)
+    ingest.save_queue([x for x in q if x['key'] != key]); return {'id': row['id']}
+
 OPS = {}
 def run_op(name):
     cmds = {'rebuild-index': [PYTHON, '-m', 'core.build'], 'rebuild-fast': [PYTHON, '-m', 'core.build', '--no-thumbs', '--no-vision']}
@@ -308,6 +335,28 @@ class H(BaseHTTPRequestHandler):
                 name = urllib.parse.unquote(path[10:])
                 return self.send(200, {'name': name, 'items': [card(r['id']) for r in DB.execute('select id from bins where name=? order by added', (name,)) if r['id'] in IDX.items]})
             if path == '/api/ops': return self.send(200, ops_status())
+            if path == '/api/ingest/sources': return self.send(200, ingest.sources())
+            if path == '/api/ingest/jobs': return self.send(200, list(ingest.JOBS.values()))
+            if path == '/api/queue': return self.send(200, {'items': ingest.load_queue(), 'folders': sorted({f"{x['category']}/{x['sub']}" for x in IDX.items.values()})})
+            if path.startswith('/qthumb/'):
+                f = f"{D}/qthumbs/{path[8:]}.jpg"
+                return self.file(f) if os.path.exists(f) else self.send(404, {'error': 'missing'})
+            if path == '/api/ai': return self.send(200, ai_meter())
+            if path == '/api/tidy/plan': return self.send(200, tidy.load_plan() or {})
+            if path == '/api/tidy/batches': return self.send(200, tidy.batches())
+            if path == '/api/tidy/disk':
+                f = f'{D}/disk_report.json'; fresh = os.path.exists(f) and time.time() - os.path.getmtime(f) < 600
+                running = 'disk' in ingest.JOBS and ingest.JOBS['disk']['running']
+                if not fresh and not running:
+                    ingest.job('disk', 0, lambda st: json.dump(tidy.disk_report(), open(f, 'w')))
+                data = json.load(open(f)) if os.path.exists(f) else []
+                return self.send(200, {'folders': data, 'free_gb': round(shutil.disk_usage('/').free / 1e9, 1), 'pending': not fresh})
+            if path == '/api/phone/plan':
+                ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
+                if not ph: return self.send(200, {'error': 'no phone adapter configured'})
+                from adapters import phone_pipeline as pp
+                pl = pp.phone_plan(ph) or {}
+                pl['safe'] = pl.get('safe', [])[:400]; pl['pairs'] = len(pl.get('pairs', [])); return self.send(200, pl)
             if path.startswith('/api/export/'): return self.send(200, EXPORTS.get(path[12:], {}))
             if path.startswith('/api/reveal/'): subprocess.run(['open', '-R', IDX.items[path[12:]]['path']]); return self.send(200, {'ok': 1})
             if path.startswith('/api/open/'): subprocess.run(['open', IDX.items[path[10:]]['path']]); return self.send(200, {'ok': 1})
@@ -315,6 +364,7 @@ class H(BaseHTTPRequestHandler):
         except KeyError: return self.send(404, {'error': 'unknown id'})
         except Exception as e: return self.send(500, {'error': str(e)})
     def do_POST(self):
+        global MODEL
         path = urllib.parse.urlparse(self.path).path; b = self.body()
         try:
             if path == '/api/kit': return self.send(200, kit_match(b.get('lines', []), int(b.get('per', 6)), b.get('orient') or None, b.get('unused', True)))
@@ -341,6 +391,28 @@ class H(BaseHTTPRequestHandler):
                 md = '\n'.join(f"{n+1}. {r['id']} — {r['shot']} ({r['year']}, {r['kind'][:-1].lower()}{', %.0fs' % r['dur'] if r['dur'] else ''}) {r['drive']}" for n, r in enumerate(rows))
                 return self.send(200, {'markdown': md})
             if path.startswith('/api/ops/'): return self.send(200, run_op(path[9:]) or {'error': 'unknown op'})
+            if path == '/api/ingest/import':
+                return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
+            if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known()))
+            if path == '/api/queue/confirm': return self.send(200, confirm_queue(b['key'], b['folder'], b.get('chapter')))
+            if path == '/api/queue/accept-all':   # file every queued item under its top suggestion (still logged as a human decision)
+                n = 0
+                for it in ingest.load_queue():
+                    if it.get('suggest'): confirm_queue(it['key'], it['suggest'][0]['folder'], it.get('chapter')); n += 1
+                return self.send(200, {'filed': n})
+            if path == '/api/queue/unusable':
+                q = ingest.load_queue(); it = next((x for x in q if x['key'] == b['key']), None)
+                if it and os.path.exists(it['path']):
+                    os.makedirs(f'{ingest.INBOX}/_unusable', exist_ok=True); shutil.move(it['path'], f"{ingest.INBOX}/_unusable/{os.path.basename(it['path'])}")   # moved, never deleted
+                ingest.save_queue([x for x in q if x['key'] != b['key']]); return self.send(200, {'ok': 1})
+            if path == '/api/learn':
+                items = [dict(r) for r in DB.execute('select * from items')]; MODEL = autotag.train(items, autotag.load_vision()); return self.send(200, {'trained_on': MODEL.n})
+            if path == '/api/tidy/scan':
+                return self.send(200, ingest.job('tidy scan', 0, lambda st: tidy.scan(lambda n: st.__setitem__('done', n))))
+            if path == '/api/tidy/verify': return self.send(200, {'verified': tidy.verify(set(b['ns']))})
+            if path == '/api/tidy/apply': return self.send(200, tidy.apply(set(b['ns']), bool(b.get('force'))))
+            if path == '/api/tidy/undo': return self.send(200, tidy.undo(b['batch']))
+            if path == '/api/tidy/evict': ingest.evict(); return self.send(200, {'ok': 1})
             return self.send(404, {'error': 'not found'})
         except Exception as e: return self.send(500, {'error': str(e)})
     def file(self, f):

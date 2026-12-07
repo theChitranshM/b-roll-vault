@@ -18,6 +18,8 @@ downloading your files.
 | **Script → B-roll** | Paste a script, one line per voice-over line. Every line gets matching shots, unused ones first, no repeats. Pick, then copy them into your editor's folder or copy a shot list. |
 | **Bins** | Collections for edits in progress. |
 | **Duplicates** | Near-identical shots grouped, so you keep the best. Nothing is ever deleted by Vault. |
+| **Ingest** | Cards/folders → verified copy → on-device tagging → auto-file or one-click review queue. Learns from your clicks; shows how much AI it saved. |
+| **Tidy** | Find what can safely leave your Mac (verified copies, exact duplicates), move to Trash with Undo. |
 | **Map** | Every geotagged shot on a world map. |
 | **Stats** | Totals, years, chapters, what you film most, light and time of day, biggest days. A shareable "my life in footage" dashboard. |
 | **Item view** | Everything known about a shot (when, where, what Vision sees, text in it, people), play, like, bin, mark used, copy to editor, show in Finder, same-day strip. |
@@ -60,6 +62,38 @@ server/vault.py  local HTTP server (127.0.0.1 only) ◄─► web/index.html (on
 ```
 
 Rebuild any time from the **Library** tab or `python -m core.build` (`--no-thumbs`, `--no-vision` for a quick re-index).
+
+
+## Bring in new footage with (almost) no AI — Ingest
+
+Plug in a camera or SD card (or drop files in `00_INBOX`) and open the **Ingest** tab.
+
+1. **Copy, verified.** Every new file is copied into the library inbox and checked byte-for-byte (size + md5). The source is only ever read.
+   It pauses while the Mac is low on space, and remembers what it already imported, so a card is never copied twice.
+2. **Read on-device.** Three frames per clip go through Apple Vision (what's in it, text in it, faces, look).
+3. **Sorted by a model that learns from you.** A small model trained on the items you've already sorted predicts folder, category and chapter.
+   Black or lens-covered clips are moved to `_unusable` (moved, never deleted).
+4. **Filed or queued.** When it is confident it files the item (ID, year folder, added to search) by itself. Otherwise it goes to the
+   **review queue** with its top-3 guesses: one click files it **and teaches the model**. Press *Learn from my choices* to retrain.
+5. **The AI meter** shows how much was done without AI, and how accurate the tagger really is on items it never saw.
+
+Honest numbers (this library, 9,300 items, tested on 297 newer items): broad category right 65%, the right exact folder in its top 3 for 58%.
+It files by itself only above a confidence line: about half of new items at ~83% category accuracy. Folders are fuzzy by nature — the AI
+taggers that built the first library put near-identical shots in the same subfolder only 49% of the time — so *search*, not folders, is the index.
+`python -m core.autotag eval` re-measures this on your library any time.
+
+## Free up space safely — Tidy
+
+The **Tidy** tab finds what can leave your Mac **without losing anything**, under rules learned the hard way:
+
+- A file is offered only if a **byte-identical copy is in your library** (md5 verified), or it is an exact duplicate of another file (the keeper stays).
+- *Apply* moves files into a dated folder in the Trash (`~/.Trash/vault-clean-<time>/`) with a manifest, so **Undo** puts every file back. Nothing is deleted.
+- Nothing is pre-selected. Editor folders (e.g. `~/Movies`) get an in-use warning; system folders and `~/Library` are protected.
+- It also shows where the space is, and (with the phone adapter) what could come off a phone: has a size-verified copy, not on your keep list,
+  not recent edit footage, not half of a Live/edited pair. Phone deletion is preview-only here.
+
+Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
+ideas to keywords so new footage is tagged for them. Tests: `python tests/smoke.py` (search/index) and `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo).
 
 ## Privacy & safety
 
