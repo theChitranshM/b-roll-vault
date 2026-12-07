@@ -47,6 +47,7 @@ Needs Python 3 and the Xcode Command Line Tools (`xcode-select --install`). The 
 | `export_dir` | where "Copy to editor" puts files (default `~/Movies/Vault/<project>/`) |
 | `chapters` | your story chapters: `name`, `color`, optional `match` (regex over what's in the shot) and `from`/`to` date windows |
 | `examples` | the example searches shown under the box |
+| `rules` | text rules for the auto-tagger: `[{"match": "receipt|invoice", "folder": "category/sub", "chapter": "optional", "idea": "optional"}]`. `match` is a case-insensitive regex run against the text read in the image (larger frames), Vision labels and the file name. A hit is confident, so the item files itself (shown as "Sorted by rule" in the AI meter); the rule also appears as a labelled `rule: …` suggestion in the queue |
 | `adapters` | optional plug-ins that merge richer metadata you already have (see `adapters/`) |
 
 ## How it works
@@ -103,7 +104,9 @@ The **Tidy** tab finds what can leave your Mac **without losing anything**, unde
 - It also shows where the space is, and (with the phone adapter) what could come off a phone: has a size-verified copy, not on your keep list,
   not recent edit footage, not half of a Live/edited pair. Phone deletion is preview-only here.
 
-Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
+**Grouped review queue.** Queued items that look alike (look-vector cosine similarity, boosted when shot close in time; `ingest.group_sim`, default 0.8) share one card with a thumbnail strip, an item count and pooled top-3 suggestions (members' probabilities averaged). One pick files the whole group (`POST /api/queue/confirm-group {keys, folder}`) and teaches the model with every member; hover a thumbnail and press *only this one* to split it out. `POST /api/queue/rescore` re-scores what is waiting with the current model and rules.
+
+Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, group_sim, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
 ideas to keywords so new footage is tagged for them. Tests: `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
 
 ## Privacy & safety

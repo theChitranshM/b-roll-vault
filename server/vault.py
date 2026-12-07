@@ -42,7 +42,7 @@ class Embedder:  # one long-running on-device embedding process
         if v is not None: v /= (np.linalg.norm(v) or 1)
         self.cache[text] = v; return v
 EMB = Embedder(); EMB('warm up')
-from core import ingest, autotag, filing, tidy
+from core import ingest, autotag, filing, tidy, qgroups
 MODEL = autotag.Model.load()
 def _reload(): IDX.load(); load_user()
 FILER = filing.make_filer(DB, LOCK, _reload)
@@ -228,11 +228,12 @@ def export(ids, project):
 def ai_meter():
     rows = DB.execute("select notes from items").fetchall(); total = len(rows)
     auto = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (auto'))
+    rule = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (rule'))
     human = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (you'))
     ev = json.load(open(f'{D}/autotag_eval.json')) if os.path.exists(f'{D}/autotag_eval.json') else None
     q = ingest.load_queue()
     vids = DB.execute("select count(*) from items where kind='Videos'").fetchone()[0]
-    return {'total': total, 'auto': auto, 'human': human, 'ai': total - auto - human, 'queue': len(q), 'eval': ev,
+    return {'total': total, 'auto': auto, 'rule': rule, 'human': human, 'ai': total - auto - human - rule, 'queue': len(q), 'eval': ev,
             'model': json.load(open(autotag.META)) if os.path.exists(autotag.META) else None,
             'tokens_per_video_est': 2000, 'tokens_per_photo_est': 300,
             'ai_tokens_est': vids * 2000 + (total - vids) * 300, 'saved_tokens_est': (auto + human) * 1200}
@@ -246,6 +247,26 @@ def confirm_queue(key, folder, chapter=None, how='you'):
     with open(autotag.CORR, 'a') as f: f.write(json.dumps({'id': row['id'], 'folder': folder, 'category': cat, 'chapter': row['chapter']}) + '\n')
     ingest.ledger_add(src=it['path'], state='filed', id=row['id'], how=how)
     ingest.save_queue([x for x in q if x['key'] != key]); return {'id': row['id']}
+
+def confirm_group(keys, folder, chapter=None):
+    """File every queued item in `keys` under one folder; each one also teaches the model (same logic as a single confirm)."""
+    ids = []; missing = []
+    for k in keys:
+        r = confirm_queue(k, folder, chapter)
+        if 'error' in r: missing.append(k)
+        else: ids.append(r['id'])
+    return {'filed': len(ids), 'ids': ids, 'missing': missing}
+
+def _look_vec(it):
+    try:
+        v = json.load(open(f"{D}/qrec_{it['key']}.json")).get('vision', {}).get('print') or []
+        return np.array(v, dtype=np.float32) if len(v) == 768 else None
+    except Exception: return None
+
+def queue_view(split=()):
+    q = ingest.load_queue()
+    return {'items': q, 'groups': qgroups.build(q, _look_vec, CFG.get('ingest', {}).get('group_sim', 0.8), split),
+            'folders': sorted({f"{x['category']}/{x['sub']}" for x in IDX.items.values()})}
 
 OPS = {}
 def run_op(name):
@@ -415,7 +436,7 @@ class H(BaseHTTPRequestHandler):
             if path == '/api/ops': return self.send(200, ops_status())
             if path == '/api/ingest/sources': return self.send(200, ingest.sources())
             if path == '/api/ingest/jobs': return self.send(200, list(ingest.JOBS.values()))
-            if path == '/api/queue': return self.send(200, {'items': ingest.load_queue(), 'folders': sorted({f"{x['category']}/{x['sub']}" for x in IDX.items.values()})})
+            if path == '/api/queue': return self.send(200, queue_view([k for k in p.get('split', '').split(',') if k]))
             if path.startswith('/qthumb/'):
                 f = f"{D}/qthumbs/{path[8:]}.jpg"
                 return self.file(f) if os.path.exists(f) else self.send(404, {'error': 'missing'})
@@ -494,6 +515,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
             if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known()))
             if path == '/api/queue/confirm': return self.send(200, confirm_queue(b['key'], b['folder'], b.get('chapter')))
+            if path == '/api/queue/confirm-group': return self.send(200, confirm_group(b['keys'], b['folder'], b.get('chapter')))
+            if path == '/api/queue/rescore': return self.send(200, ingest.rescore(FILER, MODEL, vision_known()))
             if path == '/api/queue/accept-all':   # file every queued item under its top suggestion (still logged as a human decision)
                 n = 0
                 for it in ingest.load_queue():

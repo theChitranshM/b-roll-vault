@@ -99,8 +99,35 @@ class Model:
             order = np.argsort(-P['folder'][i])[:3]; top3 = [{'folder': folders[j], 'p': float(P['folder'][i][j])} for j in order]
             fi = int(fp.argmax()); chs, hp = self.heads['chapter'][0], P['chapter'][i]
             out.append({'id': r['id'], 'category': category, 'category_conf': float(cp[ci]), 'folder': folders[fi], 'chapter': chs[int(hp.argmax())],
-                        'chapter_conf': float(hp.max()), 'top3': top3, 'auto': bool(cp[ci] >= AUTO_CATEGORY_CONF)})
+                        'chapter_conf': float(hp.max()), 'top3': top3, 'auto': bool(cp[ci] >= AUTO_CATEGORY_CONF),
+                        'probs': {folders[j]: round(float(P['folder'][i][j]), 4) for j in np.argsort(-P['folder'][i])[:12]}})   # kept so a group can pool its members' probabilities
         return out
+
+# ---- text rules: config "rules": [{"match": "regex or a|b|c", "folder": "category/sub", "chapter": "optional", "idea": "optional"}] ----
+def rule_hay(labels, ocr, name):
+    """What rules are matched against: Vision labels + text read in the image + the file name."""
+    return re.sub(r'\s+', ' ', f'{labels} {ocr} {os.path.splitext(name or "")[0]}')
+
+def match_rules(hay, rules=None):
+    """→ list of {label, folder, chapter, idea} for every rule whose pattern (case-insensitive regex; plain keywords work too) matches."""
+    hits = []
+    for r in (CFG.get('rules', []) if rules is None else rules):
+        if not r.get('match') or not r.get('folder'): continue
+        try: ok = re.search(r['match'], hay, re.I)
+        except re.error: ok = any(k.strip() and k.strip().lower() in hay.lower() for k in re.split(r'[|,]', r['match']))
+        if ok: hits.append({'label': r['match'] if len(r['match']) <= 40 else r['match'][:37] + '...', 'folder': r['folder'].strip('/'), 'chapter': r.get('chapter', ''), 'idea': r.get('idea', '')})
+    return hits
+
+def with_rules(p, hits):
+    """Merge rule hits into a model prediction (p may be None when there is no model). A hit is confident: it files by itself
+    when its confidence reaches the auto threshold. The rule shows first among the suggestions, labelled."""
+    if not hits: return p
+    h = hits[0]; p = dict(p or {'top3': [], 'probs': {}, 'chapter': '', 'category_conf': 0.0}); conf = max(1.0, AUTO_CATEGORY_CONF)
+    rule_s = [{'folder': x['folder'], 'p': 1.0, 'rule': x['label']} for x in hits][:3]
+    seen = {x['folder'] for x in rule_s}
+    p.update(folder=h['folder'], category=h['folder'].split('/')[0], category_conf=conf, auto=conf >= AUTO_CATEGORY_CONF, how='rule', rule=h['label'],
+             chapter=h['chapter'] or p.get('chapter', ''), top3=(rule_s + [x for x in p.get('top3', []) if x['folder'] not in seen])[:3])
+    return p
 
 # ---- cheap per-item facts from the thumbnail ----
 def metrics(path):

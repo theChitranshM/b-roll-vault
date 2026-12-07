@@ -50,7 +50,8 @@
     "evict_cmd": [],
     "watch": [
       "~/Downloads/AirDrop-phone"
-    ]
+    ],
+    "group_sim": 0.8
   },
   "tidy": {
     "roots": [
@@ -84,6 +85,18 @@
         "keyboard",
         "desk"
       ]
+    }
+  ],
+  "rules": [
+    {
+      "match": "receipt|invoice",
+      "folder": "documents/receipts"
+    },
+    {
+      "match": "boarding pass|airline|departures",
+      "folder": "travel/airports",
+      "chapter": "travel",
+      "idea": "travel"
     }
   ]
 }

@@ -103,6 +103,27 @@ def make_frames(path, key, pb):
         if os.path.exists(o): out.append(o)
     return out
 
+def ocr_text(path, pb, key, n=3):
+    """Text-in-image from n larger frames (the 480px frames lose small print on boxes/labels). Only used when config "rules" exist."""
+    ext = os.path.splitext(path)[1].lower(); pts = (0.1, 0.35, 0.6, 0.85)[:n] if ext in VIDEO else (0,); fs = []
+    for i, f in enumerate(pts):
+        o = f'{FR}/{key}_ocr{i}.jpg'
+        if not os.path.exists(o):
+            cmd = ['ffmpeg', '-loglevel', 'error', '-y'] + (['-ss', str(pb['dur'] * f)] if ext in VIDEO else []) + ['-i', path, '-frames:v', '1', '-vf', 'scale=-2:1280', o]
+            try: subprocess.run(cmd, capture_output=True, timeout=300)
+            except Exception: pass
+        if os.path.exists(o): fs.append(o)
+    seen, out = set(), []
+    for x in vision_batch(fs).values():
+        for w in (x.get('text') or '').split():
+            if w.lower() not in seen: seen.add(w.lower()); out.append(w)
+    return ' '.join(out)
+
+def rules_for(labels, ocr, name):
+    """Rule hits for one item (config "rules"), matched on Vision labels + OCR text + file name."""
+    from core import autotag
+    return autotag.match_rules(autotag.rule_hay(labels, ocr, name))
+
 # ---------- verified copy ----------
 def copy_verified(src, dst):
     h = hashlib.md5(); tmp = dst + '.part'
@@ -182,14 +203,21 @@ def process_inbox(filer, model, vision_known, on_done=None, extra=None):
         rows = [{'id': t[2], 'kind': 'Videos' if os.path.splitext(t[0])[1].lower() in VIDEO else 'Photos', 'date': when_of(t[0], t[1]).isoformat(timespec='seconds'),
                  'orient': 'vertical' if t[1]['h'] >= t[1]['w'] else 'horizontal'} for t in ts]
         vmap = {t[2]: vis.get(t[4], {}) for t in ts}
+        if CFG.get('rules'):   # text rules need to read small print: look at larger frames too
+            for t in ts:
+                try:
+                    extra_txt = ocr_text(t[0], t[1], t[2])
+                    if extra_txt: vmap[t[2]]['text'] = (vmap[t[2]].get('text', '') + ' ' + extra_txt).strip()
+                except Exception as ex: st['errors'].append(f'text {os.path.basename(t[0])}: {ex}')
         for v, t in zip(vmap.values(), ts): v['print'] = v.get('print', [])
         usable = [(r, t) for r, t in zip(rows, ts) if len(vmap[t[2]].get('print') or []) == 768]
         preds = {p['id']: p for p in model.predict([u[0] for u in usable], vmap)} if (model and usable) else {}
         for r, t in zip(rows, ts):
             f, pb, key, fr, mid = t; v = vmap[key]
             sharp, bright = autotag.metrics(mid); qual = autotag.quality(sharp, bright); p = preds.get(key)
+            lab = ', '.join(l[0] for l in (v.get('labels') or [])[:8]); hits = rules_for(lab, v.get('text') or '', os.path.basename(f)); p = autotag.with_rules(p, hits)
             rec = {'path': f, 'inbox': os.path.basename(f), 'key': key, 'probe': pb, 'frames': fr, 'vision': v, 'kind': r['kind'], 'date': r['date'], 'orient': r['orient'],
-                   'quality': qual, 'light': autotag.light(bright), 'ideas': autotag.ideas_for(v), 'faces': v.get('faces', 0), 'bright': bright, 'sharp': sharp,
+                   'quality': qual, 'light': autotag.light(bright), 'ideas': sorted(set(autotag.ideas_for(v)) | {h['idea'] for h in hits if h['idea']}), 'faces': v.get('faces', 0), 'bright': bright, 'sharp': sharp,
                    'labels': ', '.join(l[0] for l in (v.get('labels') or [])[:8]), 'ocr': (v.get('text') or '')[:2000]}
             shutil.copy(mid, f'{QT}/{key}.jpg')
             rec['keep_source'] = os.path.abspath(f) in keep
@@ -197,12 +225,38 @@ def process_inbox(filer, model, vision_known, on_done=None, extra=None):
             if qual == 'poor':   # black frame / lens covered: set aside (moved, never deleted)
                 os.makedirs(f'{INBOX}/_unusable', exist_ok=True); shutil.move(f, f'{INBOX}/_unusable/{os.path.basename(f)}'); ledger_add(src=f, state='unusable'); st['log'].append(f'unusable {os.path.basename(f)}'); continue
             if p and p['auto']:
-                try: row = filer(rec, p); ledger_add(src=f, state='filed', id=row['id'], how='auto'); continue
+                try: row = filer(rec, p); ledger_add(src=f, state='filed', id=row['id'], how=p.get('how', 'auto')); continue
                 except Exception as ex: st['errors'].append(f'file {os.path.basename(f)}: {ex}')
             q.append({'inbox': rec['inbox'], 'key': key, 'path': f, 'kind': rec['kind'], 'date': rec['date'], 'quality': qual, 'faces': rec['faces'], 'labels': rec['labels'],
                       'keep_source': rec['keep_source'], 'suggest': p['top3'] if p else [], 'category': p['category'] if p else '', 'chapter': p['chapter'] if p else '', 'conf': round(p['category_conf'], 2) if p else 0,
-                      'ideas': rec['ideas']})
+                      'ideas': rec['ideas'], 'probs': p.get('probs', {}) if p else {}, 'rule': p.get('rule', '') if p else ''})
             json.dump({k: v2 for k, v2 in rec.items() if k != 'vision'} | {'vision': v}, open(f'{D}/qrec_{key}.json', 'w'))
         save_queue(q)
         if on_done: on_done()
     return job('process inbox', len(todo), work)
+
+
+def rescore(filer, model, vision_known=None):
+    """Re-score everything waiting in the queue with the current model + rules (+ larger-frame text reading when rules exist).
+    Items a rule files confidently are filed (logged as 'rule'); everything else stays queued with fresh suggestions. Nothing is deleted."""
+    from core import autotag
+    q = load_queue(); keep = []; filed = []; errors = []
+    for it in q:
+        try:
+            rp = f"{D}/qrec_{it['key']}.json"; rec = json.load(open(rp)); v = rec.get('vision') or {}; rec['path'] = it['path']
+            if CFG.get('rules') and not rec.get('ocr_hires') and os.path.exists(it['path']):
+                t = ocr_text(it['path'], rec['probe'], it['key'])
+                if t: v['text'] = (v.get('text', '') + ' ' + t).strip(); rec['ocr'] = v['text'][:2000]
+                rec['ocr_hires'] = True; rec['vision'] = v; json.dump(rec, open(rp, 'w'))
+            p = None
+            if model and len(v.get('print') or []) == 768:
+                p = model.predict([{'id': it['key'], 'kind': rec['kind'], 'date': rec['date'], 'orient': rec['orient']}], {it['key']: v})[0]
+            lab = ', '.join(l[0] for l in (v.get('labels') or [])[:8]); hits = rules_for(lab, v.get('text') or '', it['inbox']); p = autotag.with_rules(p, hits)
+            if hits: rec['ideas'] = sorted(set(rec.get('ideas', [])) | {h['idea'] for h in hits if h['idea']})
+            if p and p['auto']:
+                row = filer(rec, p); ledger_add(src=it['path'], state='filed', id=row['id'], how=p.get('how', 'auto')); filed.append({'key': it['key'], 'id': row['id'], 'folder': p['folder'], 'rule': p.get('rule', '')}); continue
+            if p: it.update(suggest=p['top3'], category=p['category'], chapter=p['chapter'], conf=round(p['category_conf'], 2), probs=p.get('probs', {}), rule=p.get('rule', ''))
+            if hits: it['ideas'] = rec['ideas']
+        except Exception as ex: errors.append(f"{it.get('inbox')}: {ex}")
+        keep.append(it)
+    save_queue(keep); return {'queued': len(keep), 'filed': filed, 'errors': errors}

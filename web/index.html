@@ -65,7 +65,7 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
 .wall .cap{position:fixed;left:24px;bottom:24px;color:#fff;font-size:42px;font-weight:800;letter-spacing:-.03em;text-shadow:0 4px 30px #000}
 .qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.qc{background:var(--panel2);border-radius:12px;overflow:hidden}
 .qc img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#333;cursor:pointer}.qc .b{padding:8px 10px}.qc .b small{color:var(--mut);display:block;margin-bottom:6px}
-.qc .sug{display:flex;flex-direction:column;gap:4px}.qc .sug button{text-align:left;font-size:12px;padding:5px 8px}.qc select{width:100%;margin-top:6px;font-size:12px;padding:4px}
+.qc.qg{grid-column:span 2}.qc .strip{display:flex;flex-wrap:wrap;gap:3px;padding:6px;background:#0002}.qc .strip .th{position:relative;width:calc(20% - 3px)}.qc .strip img{aspect-ratio:1;border-radius:6px;cursor:default}.qc .strip .th button{position:absolute;left:2px;bottom:2px;font-size:10px;padding:1px 5px;border:0;border-radius:4px;background:#000a;color:#fff;cursor:pointer;opacity:0}.qc .strip .th:hover button{opacity:1}.qc .strip .more{align-self:center;padding:0 8px;color:var(--mut)}.qc .sug{display:flex;flex-direction:column;gap:4px}.qc .sug button{text-align:left;font-size:12px;padding:5px 8px}.qc select{width:100%;margin-top:6px;font-size:12px;padding:4px}
 .src{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.src:first-child{border-top:0}.src b{flex:1}
 .pbar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;margin:4px 0}.pbar i{display:block;height:100%;background:var(--acc)}
 .fold{border-top:1px solid var(--line);padding:10px 0}.fold h4{margin:0 0 6px;font-size:14px;display:flex;gap:10px;align-items:center}.frow{display:flex;gap:8px;font-size:12px;padding:2px 0;align-items:center}.frow span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -120,7 +120,7 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
   <!-- INGEST -->
   <section class="view" id="v-ingest">
     <div class="panel"><b style="font-size:16px">Bring in new footage</b><p class="examples">Plug in a camera or SD card (or drop files in the library inbox). Vault copies each file, <b>checks it byte-for-byte</b>, reads it with on-device AI, and files what it is sure about. It never changes or deletes the source.</p><div id="sources"></div><div id="jobs"></div></div>
-    <div class="panel"><div class="row" style="align-items:center;margin:0"><b style="font-size:16px">Review queue</b><span id="qmeta" class="examples"></span><span style="flex:1"></span><button class="btn sm" id="qaccept">File all under the top suggestion</button><button class="btn sm" id="qlearn">Learn from my choices</button></div><p class="examples" style="margin:6px 0 10px">Items it wasn't sure about. One click on the right folder files it — and teaches Vault, so the queue shrinks over time.</p><div id="queue" class="qgrid"></div></div>
+    <div class="panel"><div class="row" style="align-items:center;margin:0"><b style="font-size:16px">Review queue</b><span id="qmeta" class="examples"></span><span style="flex:1"></span><button class="btn sm" id="qaccept">File all under the top suggestion</button><button class="btn sm" id="qlearn">Learn from my choices</button></div><p class="examples" style="margin:6px 0 10px">Items it wasn't sure about. Shots that look alike are grouped on one card: one click on the right folder files them all (hover a thumbnail → "only this one" to split it out) — and teaches Vault, so the queue shrinks over time.</p><div id="queue" class="qgrid"></div></div>
     <div class="panel"><b style="font-size:16px">How much AI is this using?</b><div id="aimeter" style="margin-top:10px"></div></div>
   </section>
 
@@ -364,26 +364,37 @@ document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].include
   if(e.key==='Enter'&&i>=0)openItem(cards[i].dataset.id)});
 // ---------- ingest ----------
 const gb=b=>(b/1e9).toFixed(1)+' GB', mb=b=>b>1e9?gb(b):(b/1e6).toFixed(0)+' MB';
-let QFOLDERS=[], ingTimer;
-async function loadIngest(){clearTimeout(ingTimer);const [src,jobs,q,ai]=await Promise.all([api('/api/ingest/sources'),api('/api/ingest/jobs'),api('/api/queue'),api('/api/ai')]);
+let QFOLDERS=[], ingTimer, QSPLIT=new Set();
+async function loadIngest(){clearTimeout(ingTimer);const [src,jobs,q,ai]=await Promise.all([api('/api/ingest/sources'),api('/api/ingest/jobs'),api('/api/queue'+(QSPLIT.size?'?split='+[...QSPLIT].join(','):'')),api('/api/ai')]);
   QFOLDERS=q.folders;
   $('#sources').innerHTML=src.length?src.map(x=>`<div class="src"><div><b>${esc(x.name)}</b><span class="examples"> ${x.type==='card'?'camera / SD card':x.type==='inbox'?'files waiting in the library inbox':'watch folder'} · ${x.new} new of ${x.total} · ${mb(x.bytes)}</span></div><span></span>
     ${x.new?`<button class="btn acc sm" data-imp="${esc(x.path)}" data-type="${x.type}">${x.type==='inbox'?'Sort what\'s here':'Import & sort'}</button>`:'<span class="examples">nothing new</span>'}</div>`).join(''):'<div class="empty" style="padding:14px">No card, folder or inbox found. Plug in a camera or SD card.</div>';
   $$('#sources [data-imp]').forEach(b=>b.onclick=async()=>{b.disabled=true;await api(b.dataset.type==='inbox'?'/api/ingest/process':'/api/ingest/import',b.dataset.type==='inbox'?{}:{path:b.dataset.imp});toast('Started');loadIngest()});
   $('#jobs').innerHTML=jobs.map(j=>`<div style="margin-top:10px"><b style="font-size:13px">${esc(j.name)}</b> <span class="examples">${j.done}/${j.total||'?'} ${esc(j.current||'')} ${j.running?'· working…':'· done'} ${esc((j.log||[]).slice(-1)[0]||'')}</span>
     <div class="pbar"><i style="width:${j.total?100*j.done/j.total:50}%"></i></div>${(j.errors||[]).slice(0,3).map(e=>`<div class="warn">${esc(e)}</div>`).join('')}</div>`).join('');
-  $('#qmeta').textContent=` ${q.items.length} waiting`;
-  $('#queue').innerHTML=q.items.length?q.items.map(it=>`<div class="qc" data-k="${it.key}"><img src="/qthumb/${it.key}" title="${esc(it.labels)}"><div class="b"><small>${esc(it.date.slice(0,16).replace('T',' '))} · ${it.kind==='Videos'?'video':'photo'} · confidence ${Math.round(it.conf*100)}%${it.quality!=='good'?' · '+it.quality:''}</small>
-    <div class="sug">${(it.suggest||[]).map(s=>`<button class="btn" data-f="${esc(s.folder)}">${esc(nice(s.folder.split('/')[0]))} / ${esc(s.folder.split('/')[1]||'')} <span class="examples">${Math.round(s.p*100)}%</span></button>`).join('')}</div>
-    <select><option value="">other folder…</option>${QFOLDERS.map(f=>`<option>${esc(f)}</option>`).join('')}</select><button class="btn sm" data-u="1" style="margin-top:6px">Unusable (move aside)</button></div></div>`).join(''):'<div class="empty">Queue is empty.</div>';
-  $('#queue').onclick=async e=>{const c=e.target.closest('.qc');if(!c)return;const k=c.dataset.k;const f=e.target.closest('[data-f]')?.dataset.f;
+  $('#qmeta').textContent=` ${q.items.length} waiting in ${q.groups.length} card${q.groups.length===1?'':'s'}`;
+  const byK=Object.fromEntries(q.items.map(i=>[i.key,i])),FOLDSEL=`<select><option value="">other folder…</option>${QFOLDERS.map(f=>`<option>${esc(f)}</option>`).join('')}</select>`;
+  const sug=l=>`<div class="sug">${(l||[]).map(s=>`<button class="btn" data-f="${esc(s.folder)}">${esc(nice(s.folder.split('/')[0]))} / ${esc(s.folder.split('/')[1]||'')} <span class="examples">${s.rule?'rule: '+esc(s.rule):Math.round(s.p*100)+'%'}</span></button>`).join('')}</div>`;
+  $('#queue').innerHTML=q.groups.length?q.groups.map(g=>{
+    if(g.size===1){const it=byK[g.keys[0]];return `<div class="qc" data-k="${it.key}"><img src="/qthumb/${it.key}" title="${esc(it.labels)}"><div class="b"><small>${esc(it.date.slice(0,16).replace('T',' '))} · ${it.kind==='Videos'?'video':'photo'} · confidence ${Math.round(it.conf*100)}%${it.quality!=='good'?' · '+it.quality:''}</small>
+      ${sug(g.suggest)}${FOLDSEL}<button class="btn sm" data-u="1" style="margin-top:6px">Unusable (move aside)</button></div></div>`}
+    const shown=g.keys.slice(0,10),d0=g.date_from.slice(0,10),d1=g.date_to.slice(0,10);
+    return `<div class="qc qg" data-ks="${g.keys.join(',')}"><div class="strip">${shown.map(k=>`<span class="th"><img src="/qthumb/${k}" title="${esc(byK[k].labels)}"><button data-split="${k}" title="Only this one: take it out of the group">only this</button></span>`).join('')}${g.size>shown.length?`<span class="more">+${g.size-shown.length}</span>`:''}</div>
+      <div class="b"><small><b>${g.size} items that look alike</b> · ${d0===d1?d0:d0+' to '+d1} · avg confidence ${Math.round(g.conf*100)}%</small>${sug(g.suggest)}${FOLDSEL}<small style="margin:6px 0 0">One pick files all ${g.size} and teaches Vault with each one.</small></div></div>`}).join(''):'<div class="empty">Queue is empty.</div>';
+  $('#queue').onclick=async e=>{const c=e.target.closest('.qc');if(!c)return;
+    const sp=e.target.closest('[data-split]');if(sp){QSPLIT.add(sp.dataset.split);return loadIngest()}
+    const f=e.target.closest('[data-f]')?.dataset.f;
+    if(c.dataset.ks){if(f){if(!confirm('File all '+c.dataset.ks.split(',').length+' items under '+f+'?'))return;const d=await api('/api/queue/confirm-group',{keys:c.dataset.ks.split(','),folder:f});toast('Filed '+d.filed);loadIngest()}return}
+    const k=c.dataset.k;
     if(f){await api('/api/queue/confirm',{key:k,folder:f});c.remove();toast('Filed');return}
     if(e.target.closest('[data-u]')){await api('/api/queue/unusable',{key:k});c.remove();return}};
-  $('#queue').onchange=async e=>{const c=e.target.closest('.qc');if(e.target.tagName==='SELECT'&&e.target.value){await api('/api/queue/confirm',{key:c.dataset.k,folder:e.target.value});c.remove();toast('Filed')}};
+  $('#queue').onchange=async e=>{const c=e.target.closest('.qc');if(e.target.tagName==='SELECT'&&e.target.value){
+    if(c.dataset.ks){const ks=c.dataset.ks.split(',');if(!confirm('File all '+ks.length+' items under '+e.target.value+'?'))return;const d=await api('/api/queue/confirm-group',{keys:ks,folder:e.target.value});toast('Filed '+d.filed);return loadIngest()}
+    await api('/api/queue/confirm',{key:c.dataset.k,folder:e.target.value});c.remove();toast('Filed')}};
   $('#qaccept').onclick=async()=>{if(!confirm('File every waiting item under its top suggestion?'))return;const d=await api('/api/queue/accept-all',{});toast('Filed '+d.filed);loadIngest()};
   $('#qlearn').onclick=async()=>{toast('Learning… about a minute');const d=await api('/api/learn',{});toast('Learned from '+d.trained_on+' items')};
   const t=ai.total||1,pc=x=>Math.round(100*x/t);
-  $('#aimeter').innerHTML=`<div class="bars">${bars([['Tagged by AI (the original library)',ai.ai,'#8b919c'],['Filed by Vault on its own',ai.auto,'#2fbf71'],['Filed by Vault after your click',ai.human,'#3b82f6']])}</div>
+  $('#aimeter').innerHTML=`<div class="bars">${bars([['Tagged by AI (the original library)',ai.ai,'#8b919c'],['Filed by Vault on its own',ai.auto,'#2fbf71'],['Sorted by rule',ai.rule||0,'#a855f7'],['Filed by Vault after your click',ai.human,'#3b82f6']])}</div>
     <p class="examples" style="margin-top:10px">Every new item now goes through on-device tagging first (Apple Vision + a model that learns from your ${ai.model?ai.model.n.toLocaleString():''} sorted items${ai.model&&ai.model.corrections?`, plus ${ai.model.corrections} of your corrections`:''}). The library's first ${ai.ai.toLocaleString()} items took an estimated ${(ai.ai_tokens_est/1e6).toFixed(0)}M AI tokens to tag; each item Vault files by itself costs none.</p>
     ${ai.eval?`<p class="examples"><b>How good is it?</b> Tested on ${ai.eval.test} newer items it had never seen: broad category right <b>${Math.round(ai.eval.category*100)}%</b>; the exact folder is in its top 3 <b>${Math.round(ai.eval.folder_top3*100)}%</b> of the time. It files by itself only when confident: that is <b>${Math.round(ai.eval.auto_share*100)}%</b> of items, <b>${Math.round(ai.eval.auto_category*100)}%</b> right. Folders are fuzzy by nature — the original AI taggers put near-identical shots in the same subfolder only 49% of the time — so search, not folders, is the real index.</p>`:''}`;
   if(jobs.some(j=>j.running))ingTimer=setTimeout(()=>curView==='ingest'&&loadIngest(),2500)}
