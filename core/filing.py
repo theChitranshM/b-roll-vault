@@ -34,7 +34,7 @@ def make_filer(DB, LOCK, reload_idx):
             i = next_id(DB); iid = f'{PFX}-{i:04d}'
             name = f"{iid}_{slug(words(category))}_{slug(shot)}_{rec['light']}_{when:%Y-%m}{ext}"
             dst_dir = os.path.join(LIB, rec['kind'], category, sub, f'{when:%Y}'); os.makedirs(dst_dir, exist_ok=True); dst = os.path.join(dst_dir, name)
-            shutil.move(rec['path'], dst)
+            (shutil.copy2 if rec.get('keep_source') else shutil.move)(rec['path'], dst)   # backup copies are copied, never moved away
             if os.path.exists(f"{ingest.QT}/{rec['key']}.jpg"): shutil.copy(f"{ingest.QT}/{rec['key']}.jpg", f'{D}/thumbs/{iid}.jpg')
             pb = rec['probe']; chapter = decision.get('chapter') or ''
             how = decision.get('how', 'auto'); conf = decision.get('conf')

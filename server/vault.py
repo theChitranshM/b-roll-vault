@@ -277,6 +277,84 @@ def ops_status():
                 'Pairs are one item (Live Photo halves, edited + original).', 'USB cannot delete edited photos: use the on-phone Shortcut.',
                 'Items that refuse export (-9934) are flagged, never deleted.', 'Re-list the phone after every delete to prove it.']}
 
+# ---------- Phone sync: list → back up → ingest → refresh → plan (copies only, nothing is ever deleted) ----------
+SYNC = {}; SYNC_LOCK = threading.Lock()
+STEPS = ['List the phone', 'Back up new items', 'Read and tag them (on-device, no AI)', 'Refresh the index', 'Update the phone plan']
+def _phone_opts(): return next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
+
+def refused_status():
+    ph = _phone_opts()
+    if not ph: return []
+    from adapters import phone_pipeline as pp
+    wd = [os.path.expanduser(w) for w in CFG.get('ingest', {}).get('watch', [])]
+    got = {os.path.splitext(f)[0].split('__')[-1].lower() for w in wd if os.path.isdir(w) for f in os.listdir(w)}
+    led = {os.path.splitext(os.path.basename(k))[0].split('__')[-1].lower() for k in ingest.ledger()}
+    out = []
+    for x in sorted(pp.refused_items(ph), key=lambda x: x['date'], reverse=True):
+        st = os.path.splitext(x['name'])[0].lower()
+        out.append(dict(x, arrived=st in got or st in led))
+    return out
+
+def watch_ingest():
+    """Anything dropped into a watch folder (e.g. AirDrop): verified copy into the inbox, then tag/file/queue."""
+    for src in ingest.sources():
+        if src['type'] == 'folder' and src['new']:
+            ingest.wait(ingest.import_source(src['path']))
+    return ingest.wait(ingest.process_inbox(FILER, MODEL, vision_known()))
+
+def phone_sync():
+    ph = _phone_opts(); stop = lambda: bool(SYNC.get('stop'))
+    SYNC.clear(); SYNC.update(running=True, started=dt.datetime.now().isoformat(timespec='seconds'), steps=[{'name': n, 'status': 'waiting', 'detail': ''} for n in STEPS], done=0, total=0, errors=[])
+    from adapters import phone_pipeline as pp
+    def step(i, status, detail=''): SYNC['steps'][i].update(status=status, detail=detail)
+    cur = 0
+    try:
+        if not ph: raise RuntimeError('No phone adapter configured')
+        step(0, 'running'); lst = pp.list_phone(ph, lambda m: step(0, 'running', m), stop)
+        L = json.load(open(f"{R}/{lst}")); new = pp.classify_new(ph, L); nn = len(new['photos']) + len(new['videos']) + len(new['live'])
+        SYNC['new'] = {k: len(v) for k, v in new.items()}; SYNC['total'] = nn
+        step(0, 'done', f"{len(L):,} items on the phone, {nn} new" + (f", {len(new['waiting_airdrop'])} waiting for AirDrop" if new['waiting_airdrop'] else ''))
+        res = {'paths': []}; cur = 1
+        if nn:
+            step(1, 'running'); res = pp.backup(ph, new, lambda m: step(1, 'running', m), lambda n: SYNC.__setitem__('done', n), stop=stop)
+            step(1, 'done' if not res['refused'] else 'attention', f"{res['photos']} photos, {res['videos']} videos, {res['live']} live halves copied ({res['bytes'] / 1e9:.1f} GB, size-verified)" + (f"; {len(res['refused'])} refused by the phone: AirDrop them" if res['refused'] else ''))
+        else: step(1, 'skipped', 'Nothing new to copy')
+        if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
+        cur = 2; step(2, 'running')
+        extra = pp.photo_paths_to_ingest(res.get('paths', []))
+        for w in [os.path.expanduser(x) for x in CFG.get('ingest', {}).get('watch', [])]:
+            if os.path.isdir(w) and any(True for _ in ingest.media_files(w)): step(2, 'running', 'AirDrop folder…'); st = ingest.import_source(w); ingest.wait(st)
+        q0 = len(ingest.load_queue()); st = ingest.wait(ingest.process_inbox(FILER, MODEL, vision_known(), extra=extra)); q1_ = len(ingest.load_queue())
+        SYNC['errors'] += st['errors'][:20]
+        step(2, 'done' if not st['errors'] else 'attention', f"{st['total']} items read; {q1_ - q0} need your click in the review queue" + (f"; {len(st['errors'])} problems" if st['errors'] else ''))
+        if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
+        cur = 3; step(3, 'running')
+        subprocess.run([PYTHON, '-m', 'core.build', '--no-thumbs', '--no-vision'], cwd=A, capture_output=True); _reload(); step(3, 'done', f'{len(IDX.items):,} items searchable')
+        cur = 4; step(4, 'running'); pl = pp.phone_plan(ph) or {}
+        json.dump({k: v for k, v in pl.items() if k != 'safe'} | {'safe_count': len(pl.get('safe', []))}, open(f'{D}/phone_plan.json', 'w'))
+        step(4, 'done', f"{len(pl.get('safe', []))} items could come off (preview only, nothing is deleted)")
+    except pp.Stopped as e:
+        SYNC['steps'][cur].update(status='stopped', detail=str(e)); SYNC['stopped'] = True
+    except Exception as e:
+        SYNC['steps'][cur].update(status='failed', detail=str(e)); SYNC['errors'].append(str(e))
+    finally:
+        try:
+            if ph and pp.phone_connected(ph): pp.stop_srv(ph)
+        except Exception: pass
+        SYNC['running'] = False; SYNC_LOCK.release()
+
+def watcher():
+    """Every minute: if files appeared in a watch folder (AirDrop) and nothing else is running, ingest them."""
+    while True:
+        time.sleep(60)
+        try:
+            if SYNC.get('running') or any(j['running'] for j in ingest.JOBS.values()): continue
+            if any(s['type'] == 'folder' and s['new'] for s in ingest.sources()):
+                if SYNC_LOCK.acquire(blocking=False):
+                    try: watch_ingest(); _reload()
+                    finally: SYNC_LOCK.release()
+        except Exception: pass
+
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -362,8 +440,12 @@ class H(BaseHTTPRequestHandler):
                 if not ph: return self.send(200, {'error': 'no phone adapter configured'})
                 from adapters import phone_pipeline as pp
                 return self.send(200, pp.phone_dates(ph) or {'error': 'no phone listing yet'})
-            if path == '/api/phone/sync':
-                j = ingest.JOBS.get('phone sync'); return self.send(200, j or {})
+            if path == '/api/phone/sync': return self.send(200, dict(SYNC, refused=refused_status()))
+            if path == '/api/phone/items':
+                ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
+                if not ph: return self.send(200, {'error': 'no phone adapter configured'})
+                from adapters import phone_pipeline as pp
+                return self.send(200, pp.phone_items(ph, p.get('sort', 'taken'), p.get('late') == '1', int(p.get('limit', 300)), int(p.get('offset', 0))))
             if path.startswith('/api/export/'): return self.send(200, EXPORTS.get(path[12:], {}))
             if path.startswith('/api/reveal/'): subprocess.run(['open', '-R', IDX.items[path[12:]]['path']]); return self.send(200, {'ok': 1})
             if path.startswith('/api/open/'): subprocess.run(['open', IDX.items[path[10:]]['path']]); return self.send(200, {'ok': 1})
@@ -399,14 +481,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {'markdown': md})
             if path.startswith('/api/ops/'): return self.send(200, run_op(path[9:]) or {'error': 'unknown op'})
             if path == '/api/phone/sync':
-                if 'phone sync' in ingest.JOBS and ingest.JOBS['phone sync']['running']: return self.send(200, {'error': 'already running'})
-                steps = [['python3', '-I', f'{TOOLS}/videos_to_inbox.py'], ['python3', '-I', f'{TOOLS}/photos_to_drive.py']]
-                def work(st):
-                    lst = sorted((f for f in os.listdir(R) if re.fullmatch(r'now\d+\.json', f)), key=lambda f: int(re.findall(r'\d+', f)[0]))[-1]
-                    st['log'].append('Backup uses listing ' + lst + '. Run the phone agent for a fresh listing; nothing is deleted.')
-                    subprocess.run(['python3', '-I', f'{TOOLS}/photos_to_drive.py', lst], cwd=R, capture_output=True, timeout=7200)
-                    st['done'] = 1
-                ingest.job('phone sync', 1, work); return self.send(200, {'started': True})
+                if not _phone_opts(): return self.send(200, {'error': 'no phone adapter configured'})
+                if not SYNC_LOCK.acquire(blocking=False): return self.send(200, {'error': 'already running'})
+                threading.Thread(target=phone_sync, daemon=True).start(); return self.send(200, {'started': True})
+            if path == '/api/phone/stop':
+                if SYNC.get('running'): SYNC['stop'] = True
+                return self.send(200, {'stopping': bool(SYNC.get('running'))})
+            if path == '/api/phone/airdrop-open':
+                w = os.path.expanduser((CFG.get('ingest', {}).get('watch') or ['~/Downloads/AirDrop-phone'])[0]); os.makedirs(w, exist_ok=True)
+                subprocess.run(['open', w]); return self.send(200, {'folder': w})
             if path == '/api/ingest/import':
                 return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
             if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known()))
@@ -419,7 +502,7 @@ class H(BaseHTTPRequestHandler):
             if path == '/api/queue/unusable':
                 q = ingest.load_queue(); it = next((x for x in q if x['key'] == b['key']), None)
                 if it and os.path.exists(it['path']):
-                    os.makedirs(f'{ingest.INBOX}/_unusable', exist_ok=True); shutil.move(it['path'], f"{ingest.INBOX}/_unusable/{os.path.basename(it['path'])}")   # moved, never deleted
+                    os.makedirs(f'{ingest.INBOX}/_unusable', exist_ok=True); (shutil.copy2 if it.get('keep_source') else shutil.move)(it['path'], f"{ingest.INBOX}/_unusable/{os.path.basename(it['path'])}")   # moved, never deleted
                 ingest.save_queue([x for x in q if x['key'] != b['key']]); return self.send(200, {'ok': 1})
             if path == '/api/learn':
                 items = [dict(r) for r in DB.execute('select * from items')]; MODEL = autotag.train(items, autotag.load_vision()); return self.send(200, {'trained_on': MODEL.n})
@@ -449,6 +532,7 @@ if __name__ == '__main__':
     import socket
     ThreadingHTTPServer.request_queue_size = 256; ThreadingHTTPServer.daemon_threads = True   # a grid loads ~120 thumbnails at once
     class H6(ThreadingHTTPServer): address_family = socket.AF_INET6
+    threading.Thread(target=watcher, daemon=True).start()
     v4 = ThreadingHTTPServer(('127.0.0.1', PORT), H)   # local only, never on the network
     try: threading.Thread(target=H6(('::1', PORT), H).serve_forever, daemon=True).start()   # browsers may resolve localhost to ::1
     except OSError: pass

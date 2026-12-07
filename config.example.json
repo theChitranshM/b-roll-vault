@@ -48,7 +48,9 @@
     "auto_conf": 0.5,
     "verify_md5": true,
     "evict_cmd": [],
-    "watch": []
+    "watch": [
+      "~/Downloads/AirDrop-phone"
+    ]
   },
   "tidy": {
     "roots": [

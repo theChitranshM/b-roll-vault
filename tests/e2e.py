@@ -62,6 +62,7 @@ try:
     res = call('/api/tidy/apply', {'ns': [dups[0]['n']]}); assert res['moved'] == 1 and not os.path.exists(dups[0]['path'])
     b = call('/api/tidy/batches')[0]['batch']; assert call('/api/tidy/undo', {'batch': b})['restored'] == 1 and os.path.exists(dups[0]['path'])
     print('6. AI meter'); ai = call('/api/ai'); assert ai['total'] == 48, ai
+    print('7. phone endpoints without an adapter'); assert call('/api/phone/items').get('error') and call('/api/phone/sync') == {'refused': []}
     print('E2E OK: import → local tagging → file/queue → confirm → learn → tidy → undo')
 finally:
     srv.terminate(); shutil.rmtree(tmp, ignore_errors=True)

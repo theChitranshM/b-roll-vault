@@ -116,6 +116,10 @@ def copy_verified(src, dst):
         if h2.hexdigest() != h.hexdigest(): os.remove(tmp); raise IOError('md5 mismatch')
     os.rename(tmp, dst); return h.hexdigest()
 
+def wait(st, every=2):
+    while st['running']: time.sleep(every)
+    return st
+
 def job(name, total, fn):
     st = {'name': name, 'total': total, 'done': 0, 'current': '', 'errors': [], 'log': [], 'running': True, 'started': dt.datetime.now().isoformat(timespec='seconds')}
     with JLOCK: JOBS[name] = st
@@ -157,11 +161,12 @@ def load_queue():
     return json.load(open(QUEUE)) if os.path.exists(QUEUE) else []
 def save_queue(q): json.dump(q, open(QUEUE, 'w'), indent=1)
 
-def process_inbox(filer, model, vision_known, on_done=None):
+def process_inbox(filer, model, vision_known, on_done=None, extra=None):
     """filer(rec, decision) files one item and returns its row. model = autotag.Model. Returns job state."""
     from core import autotag
     led = ledger(); q = load_queue(); queued = {x['inbox'] for x in q}
-    todo = [f for f in media_files(INBOX) if os.path.basename(f) not in queued and (f not in led or led[f].get('state') != 'filed')]
+    todo = [f for f in list(media_files(INBOX)) + [x for x in (extra or []) if os.path.exists(x)] if os.path.basename(f) not in queued and (f not in led or led[f].get('state') != 'filed')]   # extra: files already in the library's archive (e.g. backed-up phone photos)
+    keep = {os.path.abspath(x) for x in (extra or [])}   # backup copies: tagged and COPIED into the library, never moved out of the backup
     def work(st):
         ts = []
         for f in todo:
@@ -187,13 +192,15 @@ def process_inbox(filer, model, vision_known, on_done=None):
                    'quality': qual, 'light': autotag.light(bright), 'ideas': autotag.ideas_for(v), 'faces': v.get('faces', 0), 'bright': bright, 'sharp': sharp,
                    'labels': ', '.join(l[0] for l in (v.get('labels') or [])[:8]), 'ocr': (v.get('text') or '')[:2000]}
             shutil.copy(mid, f'{QT}/{key}.jpg')
+            rec['keep_source'] = os.path.abspath(f) in keep
+            if qual == 'poor' and rec['keep_source']: ledger_add(src=f, state='unusable'); continue   # left where it is
             if qual == 'poor':   # black frame / lens covered: set aside (moved, never deleted)
                 os.makedirs(f'{INBOX}/_unusable', exist_ok=True); shutil.move(f, f'{INBOX}/_unusable/{os.path.basename(f)}'); ledger_add(src=f, state='unusable'); st['log'].append(f'unusable {os.path.basename(f)}'); continue
             if p and p['auto']:
                 try: row = filer(rec, p); ledger_add(src=f, state='filed', id=row['id'], how='auto'); continue
                 except Exception as ex: st['errors'].append(f'file {os.path.basename(f)}: {ex}')
             q.append({'inbox': rec['inbox'], 'key': key, 'path': f, 'kind': rec['kind'], 'date': rec['date'], 'quality': qual, 'faces': rec['faces'], 'labels': rec['labels'],
-                      'suggest': p['top3'] if p else [], 'category': p['category'] if p else '', 'chapter': p['chapter'] if p else '', 'conf': round(p['category_conf'], 2) if p else 0,
+                      'keep_source': rec['keep_source'], 'suggest': p['top3'] if p else [], 'category': p['category'] if p else '', 'chapter': p['chapter'] if p else '', 'conf': round(p['category_conf'], 2) if p else 0,
                       'ideas': rec['ideas']})
             json.dump({k: v2 for k, v2 in rec.items() if k != 'vision'} | {'vision': v}, open(f'{D}/qrec_{key}.json', 'w'))
         save_queue(q)

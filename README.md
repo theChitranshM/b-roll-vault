@@ -82,6 +82,17 @@ It files by itself only above a confidence line: about half of new items at ~83%
 taggers that built the first library put near-identical shots in the same subfolder only 49% of the time — so *search*, not folders, is the index.
 `python -m core.autotag eval` re-measures this on your library any time.
 
+## Phone sync (optional adapter)
+
+With the `phone_pipeline` adapter configured (`workdir`, `tools`, `photos_archive` in your git-ignored `config.json`), the **Phone** tab's **Sync phone** runs the whole pass with per-step status:
+list the phone over USB → copy what is new (photos to the archive folder, videos to the library inbox, size-verified, then made online-only) → read and tag the new items on-device (no AI; unsure ones go to the review queue) → refresh search → update the "could come off the phone" plan.
+
+- **Copies only.** Nothing is deleted from the phone, the library or the Mac; the plan is a preview with no delete button.
+- Items the phone refuses over USB (error -9934) are listed with an **AirDrop these** button that opens the watch folder (`ingest.watch`, default `~/Downloads/AirDrop-phone`). Anything dropped there is copied, verified and tagged automatically.
+- A locked phone stops the run with a plain message; nothing loops. **Stop** ends it after the current item. Press Sync again to resume (a second run copies nothing twice; it stops with a message if the Mac drops under 5 GB free).
+- Backed-up photos are tagged and *copied* into the library; the archive copy is never moved.
+- The list can be sorted by date taken (default) or by order added, and filtered to items added to the phone long after they were taken.
+
 ## Free up space safely — Tidy
 
 The **Tidy** tab finds what can leave your Mac **without losing anything**, under rules learned the hard way:
@@ -93,7 +104,7 @@ The **Tidy** tab finds what can leave your Mac **without losing anything**, unde
   not recent edit footage, not half of a Live/edited pair. Phone deletion is preview-only here.
 
 Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
-ideas to keywords so new footage is tagged for them. Tests: `python tests/smoke.py` (search/index) and `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo).
+ideas to keywords so new footage is tagged for them. Tests: `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
 
 ## Privacy & safety
 

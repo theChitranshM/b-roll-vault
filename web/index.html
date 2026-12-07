@@ -126,9 +126,13 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
 
   <!-- CLEAN -->
   <section class="view" id="v-phone">
-    <div class="panel"><b style="font-size:16px">Phone</b><p class="examples">What is on the phone, what is safely backed up, and why its order can look wrong. Deleting stays a hand-approved step.</p>
-      <div id="pdates"></div><div id="pplan" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:10px"><button class="btn acc" id="psync">Back up new photos to Drive</button><span id="psyncs" class="examples"></span></div></div></section>
+    <div class="panel"><b style="font-size:16px">Phone</b><p class="examples">Plug in and unlock the phone, then press Sync. Vault lists it, copies what is new (photos to your archive, videos to the inbox, size-checked), reads and tags them on this Mac (no AI), refreshes search and updates the plan. <b>Copies only: nothing is deleted from the phone, Drive or this Mac.</b></p>
+      <div class="row" style="margin-top:10px"><button class="btn acc" id="psync">Sync phone</button><button class="btn" id="pstop" style="display:none">Stop</button><span id="psyncs" class="examples"></span></div>
+      <div id="psteps" style="margin-top:10px"></div><div id="prefused" style="margin-top:10px"></div></div>
+    <div class="panel"><b style="font-size:15px">Could come off the phone (preview only)</b><p class="examples">By the rules: a size-verified copy exists, not on your keep list, not recent edit footage, not half of a pair. There is no delete button: you decided to keep everything on the phone.</p><div id="pplan"></div></div>
+    <div class="panel"><b style="font-size:15px">What is on the phone</b><div id="pdates"></div>
+      <div class="row" style="margin-top:10px;align-items:center"><label class="examples">Sort <select id="psort"><option value="taken">Date taken</option><option value="added">Order added to the phone</option></select></label><label class="examples"><input type="checkbox" id="plate"> Only items added over a year after taken</label><span id="pcount" class="examples"></span></div>
+      <div id="plist" style="margin-top:8px"></div></div></section>
   <section class="view" id="v-clean">
     <div class="panel"><div class="row" style="align-items:center;margin:0"><b style="font-size:16px">Free up this Mac</b><span id="freegb" class="examples"></span><span style="flex:1"></span><button class="btn acc" id="tscan">Scan Mac</button></div>
       <p class="examples" style="margin:6px 0">A file is offered only if a <b>byte-identical copy is in your library</b> (or it's an exact duplicate). Nothing is deleted: selected files go to a dated folder in the Trash and can be put back with Undo. Editor folders and system files are never touched. <b>Nothing is selected until you select it.</b></p><div id="tprog" class="examples"></div></div>
@@ -387,10 +391,22 @@ async function loadIngest(){clearTimeout(ingTimer);const [src,jobs,q,ai]=await P
 // ---------- tidy ----------
 let TPLAN=null,TSEL=new Set(),tidyTimer;
 async function loadPhone(){
-  api('/api/phone/dates').then(d=>{$('#pdates').innerHTML=d.error?`<span class="examples">${esc(d.error)}</span>`:`<p><b>${d.added_later_than_captured.toLocaleString()}</b> of ${d.items.toLocaleString()} items were <b>added to the phone after the date they were taken</b> (old photos saved, restored or AirDropped later). The Photos app's <i>Recents</i> album sorts by date <i>added</i>; the <i>Library</i> tab and any album set to Oldest/Newest First sort by capture date. Vault always sorts by capture date.</p><p class="examples">By capture year: ${Object.entries(d.by_capture_year).map(([y,n])=>y+': '+n).join(' · ')} · ${d.month_edge_zone} near month edges (time zone shifts day by up to a day)</p>`});
-  api('/api/phone/plan').then(ph=>{$('#pplan').innerHTML=ph.safe?`<p><b>${ph.safe.length.toLocaleString()}</b>${ph.safe.length>=400?'+':''} items (<b>${gb(ph.safe_bytes)}</b>) could come off · ${ph.pairs} Live/edited pairs need the on-phone route · listing ${esc(ph.listing)}</p><p class="examples">Held back: ${Object.entries(ph.held).map(([k,v])=>`${v} ${esc(k)}`).join(' · ')}</p>`:`<span class="examples">${esc(ph.error||'No phone listing yet.')}</span>`});
-  api('/api/phone/sync').then(j=>{$('#psyncs').textContent=j&&j.name?(j.running?'Backing up…':'Last run finished'):'';if(j&&j.running)setTimeout(()=>curView==='phone'&&loadPhone(),4000)});
-  $('#psync').onclick=async()=>{const r=await api('/api/phone/sync',{});toast(r.error||'Backup started');setTimeout(loadPhone,1500)}}
+  api('/api/phone/dates').then(d=>{$('#pdates').innerHTML=d.error?`<span class="examples">${esc(d.error)}</span>`:`<p><b>${d.added_later_than_captured.toLocaleString()}</b> of ${d.items.toLocaleString()} items look <b>added to the phone over a year after they were taken</b> (judged by file number). That is why Photos' <i>Recents</i> (date added) looks out of order. The list below sorts by date taken.</p>`});
+  api('/api/phone/plan').then(ph=>{$('#pplan').innerHTML=ph.safe?`<p><b>${ph.safe.length.toLocaleString()}</b>${ph.safe.length>=400?'+':''} items (<b>${gb(ph.safe_bytes)}</b>) could come off · ${ph.pairs} Live/edited pairs · listing ${esc(ph.listing)}</p><p class="examples">Held back: ${Object.entries(ph.held).map(([k,v])=>`${v} ${esc(k)}`).join(' · ')}</p>`:`<span class="examples">${esc(ph.error||'No phone listing yet.')}</span>`});
+  const ico={waiting:'○',running:'…',done:'✓',skipped:'–',attention:'!',failed:'✗',stopped:'■'};
+  const j=await api('/api/phone/sync');
+  $('#psteps').innerHTML=(j.steps||[]).map(x=>`<div class="examples" style="margin:3px 0;${x.status==='failed'?'color:#e4484f':''}"><b>${ico[x.status]||''} ${esc(x.name)}</b> ${esc(x.detail||'')}</div>`).join('')+(j.running&&j.total?`<div class="examples">${j.done}/${j.total} copied</div>`:'');
+  $('#psyncs').textContent=j.running?'Working…':(j.steps?'Last run finished':'');$('#psync').disabled=!!j.running;$('#pstop').style.display=j.running?'':'none';$('#pstop').disabled=!!j.stop;
+  const rf=(j.refused||[]);
+  $('#prefused').innerHTML=rf.length?`<b>The phone would not hand over ${rf.length} item${rf.length>1?'s':''} by cable.</b> <button class="btn" id="pair">AirDrop these</button> <a href="/review/airdrop_needed.html" target="_blank" class="examples">list</a><div class="examples">${rf.slice(0,40).map(x=>esc(x.name)+' ('+x.date+', '+x.kind+')'+(x.arrived?' ✓ arrived':'')).join(' · ')}${rf.length>40?` · +${rf.length-40} more (see list)`:''}</div>`:'';
+  if(rf.length)$('#pair').onclick=async()=>{const r=await api('/api/phone/airdrop-open',{});toast('Drop them in '+r.folder)};
+  if(j.running)setTimeout(()=>curView==='phone'&&loadPhone(),3000);
+  const l=await api(`/api/phone/items?sort=${$('#psort').value}&late=${$('#plate').checked?1:0}&limit=200`);
+  $('#pcount').textContent=l.items?`${l.total.toLocaleString()} items${l.total>200?' (first 200)':''}`:'';
+  $('#plist').innerHTML=l.items?`<table style="width:100%;font-size:13px">${l.items.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.date}</td><td>${x.kind}</td><td>${mb(x.size)}</td><td>${x.backed_up?'backed up':'<b>not yet</b>'}</td><td>${x.added_later?'added over a year late':''}</td></tr>`).join('')}</table>`:'';
+  $('#psort').onchange=$('#plate').onchange=loadPhone;
+  $('#pstop').onclick=async()=>{await api('/api/phone/stop',{});toast('Stopping after the current item…');setTimeout(loadPhone,1000)};
+  $('#psync').onclick=async()=>{const r=await api('/api/phone/sync',{});toast(r.error||'Sync started');setTimeout(loadPhone,1200)}}
 async function loadClean(){clearTimeout(tidyTimer);
   api('/api/tidy/disk').then(d=>{$('#freegb').textContent=` ${d.free_gb} GB free`;
     $('#tdisk').innerHTML=d.folders.length?bars(d.folders.slice(0,14).map(f=>[f.path.replace(/^\/Users\/[^/]+/,'~'),Math.round(f.bytes/1e6),''])).replace(/>(\d+)<\/span><\/div>/g,(m,n)=>`>${mb(n*1e6)}</span></div>`):'<span class="examples">Measuring…</span>';
