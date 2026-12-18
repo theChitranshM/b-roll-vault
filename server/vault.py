@@ -7,6 +7,8 @@ import numpy as np
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # server/guard.py
+import guard
 from core.config import load as load_cfg
 CFG = load_cfg(); A = CFG['root']; D = CFG['data']; W = f'{A}/web'
 PHONE = next((os.path.expanduser(a['workdir']) for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
@@ -386,14 +388,19 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def body(self):
         n = int(self.headers.get('Content-Length') or 0); return json.loads(self.rfile.read(n) or b'{}')
+    def refused(self, method, path):
+        why = guard.check(method, path, self.headers, PORT)
+        if why: self.send(403, {'error': f'refused ({why})'})
+        return why
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); p = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; path = u.path
+        if self.refused('GET', path): return
         try:
             if path in ('/', '/index.html'): return self.file(f'{W}/index.html')
-            if path.startswith('/web/'): return self.file(f'{W}/{path[5:]}')
+            if path.startswith('/web/'): return self.file(guard.inside(W, urllib.parse.unquote(path[5:])))
             if path.startswith('/thumb/'):
-                f = f"{D}/thumbs/{path[7:]}.jpg"
-                if os.path.exists(f): return self.file(f)
+                f = guard.inside(f'{D}/thumbs', urllib.parse.unquote(path[7:]) + '.jpg')
+                if f and os.path.exists(f): return self.file(f)
                 return self.send(200, b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 16"><rect width="9" height="16" fill="#8883"/></svg>', 'image/svg+xml')
             if path.startswith('/review/'): return self.file(f'{R}/review/{os.path.basename(path)}')
             if path.startswith('/media/'): return self.media(IDX.items[path[7:]]['path'])
@@ -475,7 +482,9 @@ class H(BaseHTTPRequestHandler):
         except Exception as e: return self.send(500, {'error': str(e)})
     def do_POST(self):
         global MODEL
-        path = urllib.parse.urlparse(self.path).path; b = self.body()
+        path = urllib.parse.urlparse(self.path).path
+        if self.refused('POST', path): return
+        b = self.body()
         try:
             if path == '/api/kit': return self.send(200, kit_match(b.get('lines', []), int(b.get('per', 6)), b.get('orient') or None, b.get('unused', True)))
             if path == '/api/arc': return self.send(200, arc(b.get('chapters') or CHAPTER_ORDER, int(b.get('per', 6))))
@@ -538,7 +547,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {'error': 'not found'})
         except Exception as e: return self.send(500, {'error': str(e)})
     def file(self, f):
-        if not os.path.isfile(f): return self.send(404, {'error': 'missing'})
+        if not f or not os.path.isfile(f): return self.send(404, {'error': 'missing'})
         self.send(200, open(f, 'rb').read(), mimetypes.guess_type(f)[0] or 'application/octet-stream')
     def media(self, f):   # Range streaming (opening a video pulls it from Drive)
         size = os.path.getsize(f); rng = self.headers.get('Range'); start, end = 0, size - 1
