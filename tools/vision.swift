@@ -7,27 +7,39 @@ import Foundation
 import Vision
 
 setvbuf(stdout, nil, _IOLBF, 0)
+setvbuf(stdin, nil, _IONBF, 0)   // nothing read ahead, so a restart (below) loses no paths
 func esc(_ s: String) -> String {
     let d = try! JSONSerialization.data(withJSONObject: [s]); let j = String(data: d, encoding: .utf8)!
     return String(j.dropFirst().dropLast())
 }
 // The accurate text reader can hang for good inside macOS (seen Dec 23 2026: it waited on the Neural Engine while everything else
-// answered in 0.3 s). So it gets a time limit; past it, this run reads text with the fast reader, which doesn't use that path.
-var accurate = ProcessInfo.processInfo.environment["VAULT_OCR"] != "fast", firstRead = true
+// answered in 0.3 s). It then holds a lock the fast reader needs too, so there is no way on inside this process. Past the time limit
+// the program starts itself again in place, with the fast reader, and redoes the same picture.
+let ocr = ProcessInfo.processInfo.environment["VAULT_OCR"], frozen = NSTemporaryDirectory() + "vault-ocr-frozen"
+let frozeAt = (try? FileManager.default.attributesOfItem(atPath: frozen))?[.modificationDate] as? Date   // a freeze is remembered for an hour
+var accurate = ocr != "fast" && (ocr != nil || frozeAt.map { $0.timeIntervalSinceNow < -3600 } ?? true), firstRead = true
+let lock = NSLock()   // VAULT_OCR=hang acts out the freeze, for tests/vision_hang.py
 func readText(_ url: URL) -> String {
     func words(_ r: VNRecognizeTextRequest) -> String { (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") }
     if accurate {
         let r = VNRecognizeTextRequest(); r.recognitionLevel = .accurate; r.usesLanguageCorrection = true
         let done = DispatchSemaphore(value: 0)
-        Thread.detachNewThread { try? VNImageRequestHandler(url: url, options: [:]).perform([r]); done.signal() }
-        if done.wait(timeout: .now() + (firstRead ? 20 : 10)) == .success { firstRead = false; return words(r) }
-        accurate = false
+        Thread.detachNewThread { if ocr == "hang" { lock.lock(); sleep(9999) }; try? VNImageRequestHandler(url: url, options: [:]).perform([r]); done.signal() }
+        if done.wait(timeout: .now() + (firstRead ? 15 : 10)) == .success { firstRead = false; return words(r) }
         FileHandle.standardError.write("vision: the accurate text reader didn't answer, using the fast one\n".data(using: .utf8)!)
+        if ocr == nil { try? Data().write(to: URL(fileURLWithPath: frozen)) }
+        setenv("VAULT_OCR", "fast", 1); setenv("VAULT_REDO", url.path, 1)
+        var argv: [UnsafeMutablePointer<CChar>?] = [strdup(CommandLine.arguments[0]), nil]
+        execv(Bundle.main.executablePath ?? CommandLine.arguments[0], &argv)
+        exit(1)   // only when the restart itself failed
     }
+    lock.lock(); defer { lock.unlock() }
     let r = VNRecognizeTextRequest(); r.recognitionLevel = .fast
     try? VNImageRequestHandler(url: url, options: [:]).perform([r]); return words(r)
 }
-while let line = readLine() {
+var redo = ProcessInfo.processInfo.environment["VAULT_REDO"]; unsetenv("VAULT_REDO")
+while let line = redo ?? readLine() {
+    redo = nil
     let path = line.trimmingCharacters(in: .whitespacesAndNewlines)
     if path.isEmpty { continue }
     let url = URL(fileURLWithPath: path)

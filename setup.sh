@@ -9,6 +9,8 @@ command -v python3 >/dev/null || { echo "Needs Python 3"; exit 1; }
 echo "Compiling on-device helpers…"
 swiftc -O tools/embed.swift -o tools/embed
 swiftc -O tools/vision.swift -o tools/vision
+swiftc -O tools/phone/phone.swift -o tools/phone/phone && cp tools/phone/phone tools/phone/phone_srv   # one program, two names
+swiftc -O tools/phone/evict.swift -o tools/phone/evict
 if [ ! -f config.json ]; then
   cp config.example.json config.json
   echo "Created config.json — set \"library\" to your photos/videos folder, then run ./setup.sh again."; exit 0

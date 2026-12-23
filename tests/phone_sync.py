@@ -34,7 +34,6 @@ add_item('IMG_1001.JPG', '202403_a', '2024-03-05', (210, 50, 50), 1); add_item('
 add_item('IMG_1003.JPG', '202405_a', '2024-05-20', (50, 190, 80), 3); add_item('IMG_1004.MOV', '202405_a', '2024-05-21', (200, 120, 30), 4, video=True)
 add_item('IMG_1005.JPG', '202405_a', '2024-05-22', (120, 40, 160), 5)   # the phone refuses this one over USB
 write_listing(); REFUSE = {'202405_a__IMG_1005.JPG'}; json.dump(sorted(REFUSE), open(f'{tmp}/refuse.json', 'w'))
-for f in ('ingest_state.jsonl', 'inbox_state.jsonl', 'photos_state.jsonl'): open(f'{wd}/{f}', 'w').close()
 
 # --- fake tools (a delete before /tmp/ALLOW exists is recorded as a violation) ---
 open(f'{tools}/phone', 'w').write(f"#!/bin/sh\n[ -f '{tmp}/LOCKED' ] && {{ echo 'device locked'; exit 1; }}\ncp '{tmp}/listing.json' \"$2\"\n")

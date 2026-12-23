@@ -94,7 +94,7 @@ def main():
             w, h = jpeg_size(f"{T}/{r['id']}.jpg"); r['w'], r['h'] = w, h
         if not r.get('orient'): r['orient'] = 'vertical' if r['h'] >= r['w'] else 'horizontal'
         r['chapter'] = chapters(r, rules, refine)
-        r.setdefault('me', 1 if r['faces'] else 0) if not CFG.get('adapters') else r.setdefault('me', 0)
+        r.setdefault('me', 1 if r['faces'] else 0) if not any(a.get('me_tag') for a in CFG.get('adapters', [])) else r.setdefault('me', 0)
         r['year'] = r['date'][:4]; r['month'] = r['date'][:7]
     cols = ['id', 'name', 'rel', 'path', 'kind', 'category', 'sub', 'chapter', 'year', 'date', 'month', 'season', 'tod', 'light', 'framing',
             'move', 'mood', 'beat', 'quality', 'me', 'faces', 'place', 'area', 'lat', 'lon', 'orient', 'w', 'h', 'fps', 'dur', 'audio', 'size',
