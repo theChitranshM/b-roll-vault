@@ -9,7 +9,7 @@ def gps(s):
     return (float(m.group(1)), float(m.group(2))) if m else (None, None)
 
 def load(opts):
-    R = os.path.expanduser(opts['workdir'])
+    R = os.path.expanduser(opts['workdir']); who = opts.get('me_tag', 'me')   # the word your own tags use for you
     state = [json.loads(l) for l in open(f'{R}/ingest_state.jsonl')]
     cat = {r[0]: r for r in csv.reader(open(f'{R}/catalogue.csv'))} if os.path.exists(f'{R}/catalogue.csv') else {}
     detail = {}
@@ -29,13 +29,13 @@ def load(opts):
     for s in state:
         c = cat.get(s['id'], []) + [''] * 31; dt_ = detail.get(s['id'], {}); pt = ptag.get(s.get('key', ''), {})
         lat, lon = gps(s.get('gps'))
-        him = bool('him' in (s.get('people') or '') or dt_.get('him') or pt.get('him') or 'him' in c[6])
+        me = bool(who in (s.get('people') or '') or dt_.get(who) or pt.get(who) or who in c[6])
         out[s['name']] = {k: v for k, v in dict(
             id=s['id'], date=s['date'][:19], chapter=s.get('chapter', ''), shot=s.get('shot') or pt.get('what') or c[2],
             notes=' '.join(x for x in (dt_.get('notes', ''), pt.get('why', ''), c[25]) if x), light=s.get('light') or c[4],
             framing=c[15] or dt_.get('framing', ''), move=c[16] or dt_.get('move', ''), mood=c[24] or dt_.get('mood', ''),
             beat=c[23] or dt_.get('beat', ''), quality=(dt_.get('quality') or pt.get('quality') or c[25].split(';')[0]).strip(),
-            him=int(him), place=c[3] or dt_.get('place', '') or pt.get('place', ''), area=s.get('area', '') or c[27], lat=lat, lon=lon,
+            me=int(me), place=c[3] or dt_.get('place', '') or pt.get('place', ''), area=s.get('area', '') or c[27], lat=lat, lon=lon,
             orient=s.get('orient', ''), w=s.get('w') or 0, h=s.get('h') or 0, fps=s.get('fps') or 0, dur=float(s.get('dur') or 0),
             audio=int(bool(s.get('audio'))), tags=', '.join(x for x in [c[6]] + [i.replace('-', ' ') for i in s.get('ideas', [])] if x), used=c[7], drive=c[11], season=s.get('season', ''), tod=s.get('tod', '')
         ).items() if v not in (None, '')}
@@ -66,7 +66,7 @@ def after_file(row, rec, opts):
 
 
 def known_md5(opts):
-    """md5 → library item id (DJI + inbox imports record md5s)."""
+    """md5 → library item id (card + inbox imports record md5s)."""
     R = os.path.expanduser(opts['workdir']); key2id = {}
     for l in open(f'{R}/ingest_state.jsonl'):
         try: s = json.loads(l); key2id[s['key']] = s['id']; (s.get('md5') and key2id.__setitem__('md5:' + s['md5'], s['id']))
@@ -152,7 +152,7 @@ def collections_counter():
 
 
 def ledger_seed(opts):
-    """Source files already imported by earlier runs (DJI card paths), so the app never copies them twice."""
+    """Source files already imported by earlier runs (card paths), so the app never copies them twice."""
     R = os.path.expanduser(opts['workdir']); out = []
     p = f'{R}/dji_state.jsonl'
     if os.path.exists(p):
@@ -365,7 +365,7 @@ def _delete(opts, rows, tag, words):
     """One delete job. The phone tool refuses a key whose size isn't the one ticked, because keys can move between listings."""
     R = os.path.expanduser(opts['workdir']); Q = f'{R}/queue'; d = f'{R}/deleted'; os.makedirs(d, exist_ok=True); _start_srv(opts)
     p = f'{Q}/{tag}.job'
-    json.dump({'mode': 'delete', 'dir': d, 'keys': [r['key'] for r in rows], 'expect': {r['key']: r['size'] for r in rows}, 'approved': 'chitransh: ' + words}, open(p + '.new', 'w')); os.rename(p + '.new', p)
+    json.dump({'mode': 'delete', 'dir': d, 'keys': [r['key'] for r in rows], 'expect': {r['key']: r['size'] for r in rows}, 'approved': opts.get('approver', 'owner') + ': ' + words}, open(p + '.new', 'w')); os.rename(p + '.new', p)
     t0 = time.time()
     while not os.path.exists(p + '.done'):
         time.sleep(opts.get('poll', 3))

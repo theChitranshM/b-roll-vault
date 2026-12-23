@@ -50,7 +50,7 @@ while True:
         os.rename(f'{{Q}}/{{j}}', f'{{Q}}/{{j}}.running'); job = json.load(open(f'{{Q}}/{{j}}.running'))
         open({tmp + '/jobs.log'!r}, 'a').write(json.dumps(job) + '\\n')
         if job['mode'] == 'delete' and os.path.exists({tmp + '/ALLOW'!r}):
-            L = json.load(open({tmp + '/listing.json'!r})); go = [r for r in L if r['key'] in job['keys'] and job['expect'].get(r['key']) == r['size'] and job['approved'].startswith('chitransh:')]
+            L = json.load(open({tmp + '/listing.json'!r})); go = [r for r in L if r['key'] in job['keys'] and job['expect'].get(r['key']) == r['size'] and job['approved'].startswith('owner:')]
             json.dump([r for r in L if r not in go], open({tmp + '/listing.json'!r}, 'w'))
         elif job['mode'] != 'get': open({tmp + '/VIOLATION'!r}, 'w').write(job['mode'])
         else:

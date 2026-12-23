@@ -94,16 +94,16 @@ def main():
             w, h = jpeg_size(f"{T}/{r['id']}.jpg"); r['w'], r['h'] = w, h
         if not r.get('orient'): r['orient'] = 'vertical' if r['h'] >= r['w'] else 'horizontal'
         r['chapter'] = chapters(r, rules, refine)
-        r.setdefault('him', 1 if r['faces'] else 0) if not CFG.get('adapters') else r.setdefault('him', 0)
+        r.setdefault('me', 1 if r['faces'] else 0) if not CFG.get('adapters') else r.setdefault('me', 0)
         r['year'] = r['date'][:4]; r['month'] = r['date'][:7]
     cols = ['id', 'name', 'rel', 'path', 'kind', 'category', 'sub', 'chapter', 'year', 'date', 'month', 'season', 'tod', 'light', 'framing',
-            'move', 'mood', 'beat', 'quality', 'him', 'faces', 'place', 'area', 'lat', 'lon', 'orient', 'w', 'h', 'fps', 'dur', 'audio', 'size',
+            'move', 'mood', 'beat', 'quality', 'me', 'faces', 'place', 'area', 'lat', 'lon', 'orient', 'w', 'h', 'fps', 'dur', 'audio', 'size',
             'cloud', 'drive', 'shot', 'tags', 'notes', 'labels', 'ocr', 'used']
-    num = {'him', 'faces', 'lat', 'lon', 'w', 'h', 'fps', 'dur', 'audio', 'size', 'cloud'}
+    num = {'me', 'faces', 'lat', 'lon', 'w', 'h', 'fps', 'dur', 'audio', 'size', 'cloud'}
     db = sqlite3.connect(os.path.join(D, 'vault.db'))
     w = lambda s: re.sub(r'[_\-/]+', ' ', re.sub(r'^\d+_', '', s or '')).lower()
     def body(r): return ' '.join(str(x) for x in (r['shot'], r.get('mood'), r.get('notes'), r.get('place'), r.get('area'), w(r['category']),
-        w(r['sub']), w(r['chapter']), r.get('tags'), r.get('light'), r.get('tod'), r.get('season'), r['labels'], 'me myself' if r.get('him') else '',
+        w(r['sub']), w(r['chapter']), r.get('tags'), r.get('light'), r.get('tod'), r.get('season'), r['labels'], 'me myself' if r.get('me') else '',
         'people person' if r['faces'] else '', r['kind'].lower(), r['year']) if x)
     ids = [r['id'] for r in rows]
     texts = [re.sub(r'\s+', ' ', f"{r['shot']}. {r.get('mood','')}. {w(r['sub'])} {w(r['category'])}. {r.get('place','')}. {r.get('notes','')}. {r['labels']}")[:450] for r in rows]

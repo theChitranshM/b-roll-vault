@@ -89,7 +89,7 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
       <div class="chips" id="filters"></div>
       <div class="examples" id="examples"></div>
     </div>
-    <div class="meta"><span id="rmeta"></span><span style="margin-left:auto"></span><button class="btn sm" id="selall">Select all</button><button class="btn sm" id="tobin">Add selected to bin</button><button class="btn sm" id="toedits">Copy selected to Edits</button><button class="btn sm" id="shotlist">Shot list</button></div>
+    <div class="meta"><span id="rmeta"></span><span style="margin-left:auto"></span><button class="btn sm" id="selall">Select all</button><button class="btn sm" id="tobin">Add selected to bin</button><button class="btn sm" id="toedits">Copy selected to editor</button><button class="btn sm" id="shotlist">Shot list</button></div>
     <div class="grid" id="results"></div>
     <div class="row" style="justify-content:center"><button class="btn" id="more" style="display:none">Load more</button></div>
   </section>
@@ -106,11 +106,11 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
 
   <!-- KIT -->
   <section class="view" id="v-kit">
-    <div class="panel"><b style="font-size:16px">Script → B-roll</b><p class="examples" style="margin:4px 0 10px">Paste a script: one VO line per line. Each line gets B-roll by meaning, skipping clips already used. Click to pick, then copy the picks to Edits or make a shot list.</p>
+    <div class="panel"><b style="font-size:16px">Script → B-roll</b><p class="examples" style="margin:4px 0 10px">Paste a script: one VO line per line. Each line gets B-roll by meaning, skipping clips already used. Click to pick, then copy the picks to your editor or make a shot list.</p>
       <textarea id="kittext" placeholder="One voice-over line per line, e.g.&#10;I packed everything into two suitcases.&#10;The first month was instant noodles and code.&#10;Now I build things for a living."></textarea>
       <div class="row"><select id="kitorient" class="btn"><option value="">any orientation</option><option value="vertical">vertical only</option><option value="horizontal">horizontal only</option></select>
-        <label class="chip on" id="kitunused">unused only</label><input id="kitproject" class="btn" placeholder="project name (for Edits folder)"><span style="flex:1"></span>
-        <button class="btn acc" id="kitgo">Match B-roll</button><button class="btn" id="kitexport">Copy picks to Edits</button><button class="btn" id="kitlist">Shot list</button></div></div>
+        <label class="chip on" id="kitunused">unused only</label><input id="kitproject" class="btn" placeholder="project name (folder for your editor)"><span style="flex:1"></span>
+        <button class="btn acc" id="kitgo">Match B-roll</button><button class="btn" id="kitexport">Copy picks to editor</button><button class="btn" id="kitlist">Shot list</button></div></div>
     <div id="kitout"></div>
   </section>
 
@@ -158,7 +158,7 @@ textarea{width:100%;min-height:160px;background:var(--panel2);border:1px solid v
 
   <!-- OPS -->
   <section class="view ops" id="v-ops">
-    <div class="panel"><b style="font-size:16px">Ingest</b><p class="examples">New footage: iPhone over USB or a DJI/SD card lands in Drive <code>00_INBOX</code> (copied + verified, sources never touched) → tagged by cheap models → filed with a BR-ID into its year folder → indexed here.</p>
+    <div class="panel"><b style="font-size:16px">Ingest</b><p class="examples">New footage: a phone over USB or a camera card lands in the library's <code>00_INBOX</code> (copied + verified, sources never touched) → tagged on this Mac → filed with an ID into its year folder → indexed here.</p>
       <div class="row"><button class="btn acc" data-op="rebuild-index">Rescan library (thumbnails + AI tags + index)</button><button class="btn" data-op="rebuild-fast">Quick re-index</button><span id="phoneops"></span></div>
       <div id="opsstate"></div></div>
     <div class="panel"><b style="font-size:16px">Phone clean-up</b><div id="phone"></div><h3>Rules (baked in)</h3><ul class="rules" id="rules"></ul><h3>Review pages</h3><div class="chips" id="reviews"></div><h3>Delete log</h3><pre id="dlog"></pre></div>
@@ -185,7 +185,7 @@ function show(v){if(!$('#v-'+v))v='search';curView=v;$$('.view').forEach(x=>x.cl
 
 function cardHTML(it,opts={}){return `<div class="card${STATE.sel.has(it.id)?' sel':''}" data-id="${it.id}" title="${esc(it.shot)}">
   <img loading="lazy" src="/thumb/${it.id}" alt="">
-  <div class="badge"><span><i class="dot" style="background:${CH(it.chapter)}"></i> ${it.year}</span>${it.kind==='Videos'?`<span>▶ ${Math.round(it.dur)}s</span>`:''}${it.him?'<span>me</span>':''}</div>
+  <div class="badge"><span><i class="dot" style="background:${CH(it.chapter)}"></i> ${it.year}</span>${it.kind==='Videos'?`<span>▶ ${Math.round(it.dur)}s</span>`:''}${it.me?'<span>me</span>':''}</div>
   ${it.used?'<div class="used">used</div>':''}<div class="ov"><b>${esc(it.shot)}</b>${esc(it.id)} · ${esc(nice(it.sub))}</div></div>`}
 function bindCards(root,list){root.onclick=e=>{const c=e.target.closest('.card');if(!c)return;
   if(e.metaKey||e.shiftKey){STATE.sel.has(c.dataset.id)?STATE.sel.delete(c.dataset.id):STATE.sel.add(c.dataset.id);c.classList.toggle('sel');return}
@@ -196,7 +196,7 @@ function bindCards(root,list){root.onclick=e=>{const c=e.target.closest('.card')
 $('#examples').onclick=e=>{if(e.target.tagName==='A'){$('#q').value=e.target.textContent;run()}};
 function filtersUI(){const f=FACETS;
   $('#filters').innerHTML=`
-  <span class="chip" data-k="kind" data-v="Videos">Videos</span><span class="chip" data-k="kind" data-v="Photos">Photos</span><span class="chip" data-k="him" data-v="1">${CFGJ.me?"Me in it":"People"}</span>
+  <span class="chip" data-k="kind" data-v="Videos">Videos</span><span class="chip" data-k="kind" data-v="Photos">Photos</span><span class="chip" data-k="me" data-v="1">${CFGJ.me?"Me in it":"People"}</span>
   <span class="chip" data-k="orient" data-v="vertical">Vertical</span><span class="chip" data-k="unused" data-v="1">Unused</span>
   <select data-k="chapter"><option value="">Any chapter</option>${f.chapters.map(c=>`<option>${c}</option>`).join('')}</select>
   <select data-k="category"><option value="">Any category</option>${f.categories.map(([c,n])=>`<option value="${c}">${nice(c)} (${n})</option>`).join('')}</select>
@@ -224,18 +224,18 @@ $('#selall').onclick=()=>{STATE.items.forEach(i=>STATE.sel.add(i.id));$$('#resul
 $('#tobin').onclick=async()=>{if(!STATE.sel.size)return toast('Cmd-click cards to select');const n=prompt('Bin name');if(!n)return;await api('/api/bins/add',{name:n,ids:[...STATE.sel]});toast(`Added ${STATE.sel.size} to “${n}”`)};
 $('#toedits').onclick=()=>exportIds([...STATE.sel]);
 $('#shotlist').onclick=()=>shotlist([...STATE.sel].length?[...STATE.sel]:STATE.items.slice(0,30).map(i=>i.id));
-async function exportIds(ids,project){if(!ids.length)return toast('Select something first (Cmd-click)');project=project||prompt('Edits project folder name','vault-'+new Date().toISOString().slice(0,10));if(!project)return;
+async function exportIds(ids,project){if(!ids.length)return toast('Select something first (Cmd-click)');project=project||prompt('Project folder name','vault-'+new Date().toISOString().slice(0,10));if(!project)return;
   const {job}=await api('/api/export',{ids,project});toast('Copying to ~/Movies/Vault/'+project+'…');
-  const poll=setInterval(async()=>{const s=await api('/api/export/'+job);if(s.done>=s.total){clearInterval(poll);toast(`Copied ${s.total-s.errors.length}/${s.total} to Edits folder`)}},1500)}
+  const poll=setInterval(async()=>{const s=await api('/api/export/'+job);if(s.done>=s.total){clearInterval(poll);toast(`Copied ${s.total-s.errors.length}/${s.total} to your editor folder`)}},1500)}
 async function shotlist(ids){const d=await api('/api/shotlist',{ids});await navigator.clipboard.writeText(d.markdown).catch(()=>{});toast('Shot list copied ('+ids.length+')')}
 
 // ---------- item ----------
 async function openItem(id){const it=await api('/api/item/'+id);const vid=it.kind==='Videos';
   $('#dpanel').innerHTML=`<div class="dhead"><h2>${esc(it.shot||it.id)}</h2><button class="btn sm" id="dclose">Close</button></div>
   <div class="dmedia" id="dmedia"><img src="${!vid && /\.(jpe?g|png|webp|gif)$/i.test(it.name)?'/media/'+it.id:'/thumb/'+it.id}" onerror="this.onerror=null;this.src='/thumb/${it.id}'"></div>
-  <div class="row">${vid?'<button class="btn acc sm" id="dplay">▶ Play (streams from Drive)</button>':''}
+  <div class="row">${vid?'<button class="btn acc sm" id="dplay">▶ Play</button>':''}
    <button class="btn sm" id="dlike">${it.liked?'★ Liked':'☆ Like'}</button><button class="btn sm" id="dbin">+ Bin</button><button class="btn sm" id="dused">Mark used</button>
-   <button class="btn sm" id="dedits">Copy to Edits</button><button class="btn sm" id="dreveal">Show in Finder</button><a class="btn sm" href="${esc(it.drive)}" target="_blank">Open in Drive</a>
+   <button class="btn sm" id="dedits">Copy to editor</button><button class="btn sm" id="dreveal">Show in Finder</button><a class="btn sm" href="${esc(it.drive)}" target="_blank">Open in Drive</a>
    <button class="btn sm" id="dcopy">Copy ID</button></div>
   <div class="kv">
    <div>ID</div><div>${it.id} · ${esc(it.name)}</div><div>Chapter</div><div><i class="dot" style="background:${CH(it.chapter)}"></i> ${esc(it.chapter)}</div>
@@ -247,7 +247,7 @@ async function openItem(id){const it=await api('/api/item/'+id);const vid=it.kin
    <div>Quality</div><div>${esc(it.quality||'—')}</div><div>Notes</div><div>${esc(it.notes||'—')}</div>
    <div>Seen by Vision</div><div>${esc(it.labels||'—')}${it.faces?` · ${it.faces} face${it.faces>1?'s':''}`:''}</div>
    ${it.ocr?`<div>Text in it</div><div>${esc(it.ocr.slice(0,300))}</div>`:''}
-   <div>${CFGJ.me?'Me in it':'People'}</div><div>${(CFGJ.me?it.him:it.faces)?'yes':'no'}</div><div>Used in</div><div>${esc((it.used_in||[]).join(', ')||'—')}</div><div>Bins</div><div>${esc((it.bins||[]).join(', ')||'—')}</div></div>
+   <div>${CFGJ.me?'Me in it':'People'}</div><div>${(CFGJ.me?it.me:it.faces)?'yes':'no'}</div><div>Used in</div><div>${esc((it.used_in||[]).join(', ')||'—')}</div><div>Bins</div><div>${esc((it.bins||[]).join(', ')||'—')}</div></div>
   <h3>More like this</h3><div class="strip" id="dsim">${it.similar.map(cardHTML).join('')}</div>
   <h3>Looks like this</h3><div class="strip" id="dlook">${(it.looks_like||[]).map(cardHTML).join('')||'<span class="examples">no look vector yet</span>'}</div>
   ${(it.dups||[]).length?`<h3>Near-duplicates (${it.dups.length})</h3><div class="strip" id="ddup">${it.dups.map(cardHTML).join('')}</div>`:''}
@@ -286,7 +286,7 @@ let ARC=[];function renderArcChips(){$('#arcchips').innerHTML=ARC.map((c,i)=>`<s
     ch.ondragover=e=>e.preventDefault();ch.ondrop=e=>{const a=+e.dataTransfer.getData('i'),b=+ch.dataset.i;const [x]=ARC.splice(a,1);ARC.splice(b,0,x);renderArcChips()}})}
 $('#arcgo').onclick=async()=>{const d=await api('/api/arc',{chapters:ARC,per:+$('#arcper').value});
   $('#arc').innerHTML=d.map(s=>`<h3><i class="dot" style="background:${CH(s.chapter)}"></i> ${s.chapter} · ${s.count} items</h3><div class="strip">${s.items.map(cardHTML).join('')}</div>`).join('')+
-  `<div class="row"><button class="btn" id="arcbin">Save arc as bin</button><button class="btn" id="arclist">Shot list</button><button class="btn" id="arcedits">Copy arc to Edits</button></div>`;
+  `<div class="row"><button class="btn" id="arcbin">Save arc as bin</button><button class="btn" id="arclist">Shot list</button><button class="btn" id="arcedits">Copy arc to editor</button></div>`;
   $$('#arc .strip').forEach(s=>bindCards(s));const ids=d.flatMap(s=>s.items.map(i=>i.id));
   $('#arcbin').onclick=async()=>{const n=prompt('Bin name','Life arc');if(n){await api('/api/bins/add',{name:n,ids});toast('Saved '+ids.length)}};
   $('#arclist').onclick=()=>shotlist(ids);$('#arcedits').onclick=()=>exportIds(ids)};
@@ -313,7 +313,7 @@ $('#kitlist').onclick=()=>shotlist(Object.values(KIT.picks));
 // ---------- bins ----------
 async function loadBins(){const b=await api('/api/bins');$('#binlist').innerHTML=b.map(x=>`<span class="chip" data-b="${esc(x.name)}">${esc(x.name)} · ${x.n}</span>`).join('')||'<span class="examples">No bins yet.</span>';
   $('#binlist').onclick=async e=>{const n=e.target.dataset.b;if(!n)return;const d=await api('/api/bins/'+encodeURIComponent(n));
-    $('#binview').innerHTML=`<div class="row"><b style="font-size:16px">${esc(n)}</b><span style="flex:1"></span><button class="btn sm" id="bl">Shot list</button><button class="btn sm" id="be">Copy to Edits</button></div><div class="grid" id="bgrid">${d.items.map(cardHTML).join('')}</div>`;
+    $('#binview').innerHTML=`<div class="row"><b style="font-size:16px">${esc(n)}</b><span style="flex:1"></span><button class="btn sm" id="bl">Shot list</button><button class="btn sm" id="be">Copy to editor</button></div><div class="grid" id="bgrid">${d.items.map(cardHTML).join('')}</div>`;
     bindCards($('#bgrid'));const ids=d.items.map(i=>i.id);$('#bl').onclick=()=>shotlist(ids);$('#be').onclick=()=>exportIds(ids,n)}}
 
 // ---------- map ----------
@@ -331,16 +331,16 @@ let MAP;async function loadMap(){const d=await api('/api/places');
 function bars(rows,fmt=x=>x){const m=Math.max(1,...rows.map(r=>r[1]));return rows.map(([k,n,c])=>`<div class="bar"><span>${esc(fmt(k))}</span><div style="width:${100*n/m}%;${c?`background:${c}`:''}"></div><span>${n.toLocaleString()}</span></div>`).join('')}
 async function loadStats(){const s=await api('/api/stats');
   $('#statcards').innerHTML=[[s.total.toLocaleString(),'things in your vault'],[s.videos.toLocaleString(),'videos'],[s.photos.toLocaleString(),'photos'],[s.hours+' h','of video'],[s.gb+' GB','of footage'],
-    [Math.round(100*s.him/s.total)+'%','with you in it'],[s.first.slice(0,4)+'–'+s.last.slice(0,4),'years covered'],[s.places.length?s.places[0][0]:'—','most filmed place']]
+    [Math.round(100*s.me/s.total)+'%','with you in it'],[s.first.slice(0,4)+'–'+s.last.slice(0,4),'years covered'],[s.places.length?s.places[0][0]:'—','most filmed place']]
     .map(([b,t])=>`<div class="stat"><b>${esc(b)}</b><span>${t}</span></div>`).join('');
   $('#byyear').innerHTML=bars(s.years.filter(([y])=>y<'2100'));$('#bychapter').innerHTML=bars(s.chapters.map(([c,n])=>[c,n,CH(c)]));
   $('#bysub').innerHTML=bars(s.subs,nice);$('#bylight').innerHTML=bars(s.light.concat(s.tod));$('#bydays').innerHTML=bars(s.busiest_days)}
 
 // ---------- ops ----------
 async function loadOps(){const o=await api('/api/ops');
-  $('#opsstate').innerHTML=`<p class="examples">Library: <code>${esc(o.library)}</code></p><p class="examples">Indexed: <b>${o.items.toLocaleString()}</b> · thumbnails: <b>${o.thumbs.toLocaleString()}</b> · Drive inbox waiting: <b>${o.inbox.length}</b> ${esc((o.thumb_log.slice(-1)[0]||'').slice(0,80))}</p>`+
+  $('#opsstate').innerHTML=`<p class="examples">Library: <code>${esc(o.library)}</code></p><p class="examples">Indexed: <b>${o.items.toLocaleString()}</b> · thumbnails: <b>${o.thumbs.toLocaleString()}</b> · inbox waiting: <b>${o.inbox.length}</b> ${esc((o.thumb_log.slice(-1)[0]||'').slice(0,80))}</p>`+
     Object.entries(o.ops).map(([k,v])=>`<p class="examples">${k}: started ${v.started}${'exit' in v?` · finished (exit ${v.exit})`:' · running…'}</p>`).join('');
-  $('#phoneops').innerHTML=o.phone_enabled?'<button class="btn" data-op="file-inbox">File tagged inbox items</button> <button class="btn" data-op="catalogue">Rebuild catalogue</button>':'';
+  $('#phoneops').innerHTML=(CFGJ.ops||[]).map(k=>`<button class="btn" data-op="${esc(k)}">${esc(k.replace(/-/g,' '))}</button>`).join(' ');
   $$('#phoneops [data-op]').forEach(b=>b.onclick=async()=>{await api('/api/ops/'+b.dataset.op,{});toast(b.textContent+' started');setTimeout(loadOps,800)});
   $('#phone').closest('.panel').style.display=o.phone_enabled?'':'none';
   $('#phone').innerHTML=o.phone.items?`<p>Last phone listing <b>${o.phone.listing}</b>: ${o.phone.items.toLocaleString()} items, ${o.phone.gb} GB of photos & videos.</p>`:'<p class="examples">No phone listing yet.</p>';
@@ -463,7 +463,7 @@ function renderPlan(){const by={};TPLAN.items.forEach(x=>{const dir=x.path.repla
     const r=await api('/api/tidy/apply',{ns:[...TSEL]});TSEL.clear();toast(`Moved ${r.moved} files (${gb(r.bytes)}) to the Trash${r.skipped.length?` · skipped ${r.skipped.length} (unverified or protected)`:''}`);loadClean()}}
 
 // ---------- boot ----------
-(async()=>{CFGJ=await api('/api/config');document.title=CFGJ.name;if(CFGJ.examples?.length)$('#q').placeholder=`Search your life: “${CFGJ.examples.slice(0,3).join('”, “')}”…`;$('#appname').textContent=CFGJ.name;if(CFGJ.accent)document.documentElement.style.setProperty('--acc',CFGJ.accent);
+(async()=>{CFGJ=await api('/api/config');document.title=CFGJ.name;if(!CFGJ.phone)$('#nav [data-v=phone]').remove();if(CFGJ.examples?.length)$('#q').placeholder=`Search your life: “${CFGJ.examples.slice(0,3).join('”, “')}”…`;$('#appname').textContent=CFGJ.name;if(CFGJ.accent)document.documentElement.style.setProperty('--acc',CFGJ.accent);
   $('#examples').innerHTML='Try: '+(CFGJ.examples||[]).map(x=>`<a>${esc(x)}</a>`).join('');FACETS=await api('/api/facets');const s=await api('/api/stats');$('#count').textContent=`${s.total.toLocaleString()} items · ${s.hours} h video · ${s.first.slice(0,4)}–${s.last.slice(0,4)}`;
   filtersUI();show((location.hash||'#search').slice(1));if(curView==='search')run()})();
 </script>

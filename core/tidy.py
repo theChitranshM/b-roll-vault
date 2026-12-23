@@ -5,7 +5,7 @@ Rules (learned the hard way):
   • "Apply" moves files into a dated folder in the Trash (~/.Trash/vault-clean-<time>/…) and writes a manifest, so Undo puts every file back.
   • Library files already uploaded can be made online-only (frees space, nothing lost) via ingest.evict_cmd.
   • Protected paths (editor sandboxes, app bundles, ~/Library, system) are never touched.
-Config "tidy": {"roots": ["~/Downloads", "~/Movies", "~/Desktop"], "protect": ["~/Movies/Edits"], "min_mb": 50}"""
+Config "tidy": {"roots": ["~/Downloads", "~/Movies", "~/Desktop"], "protect": ["~/Movies/Vault"], "min_mb": 50}"""
 import os, sys, re, json, hashlib, shutil, sqlite3, threading, time, datetime as dt, collections, importlib
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.config import load
@@ -13,7 +13,7 @@ from core import ingest
 
 CFG = load(); D = CFG['data']; T = CFG.get('tidy', {}); HOME = os.path.expanduser('~')
 ROOTS = [os.path.expanduser(r) for r in T.get('roots', ['~/Downloads', '~/Movies', '~/Desktop'])]
-PROTECT = [os.path.expanduser(p) for p in T.get('protect', ['~/Movies/Edits', '~/Library', '~/Applications', '/System', '/Applications'])]
+PROTECT = [os.path.expanduser(p) for p in T.get('protect', ['~/Movies/Vault', '~/Library', '~/Applications', '/System', '/Applications'])]
 MIN = int(T.get('min_mb', 50)) * 1_000_000; PLAN = os.path.join(D, 'tidy_plan.json'); TRASHLOG = os.path.join(D, 'trash'); os.makedirs(TRASHLOG, exist_ok=True)
 JUNK_EXT = {'.dmg': 'installer', '.pkg': 'installer'}; DATALESS = 0x40000000
 
