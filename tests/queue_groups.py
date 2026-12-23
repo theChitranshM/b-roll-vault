@@ -1,7 +1,7 @@
 """Review-queue grouping + text rules, on a synthetic library (nothing real is touched).
 Checks: look-alike items form one card with pooled suggestions; one group-confirm files all of them; a text rule auto-files;
 'only this one' splits an item out; nothing is deleted. Usage: python tests/queue_groups.py (needs tools/ helpers + ffmpeg)"""
-import os, sys, json, subprocess, tempfile, time, urllib.request, shutil, zlib, struct, random
+import glob, os, sys, json, subprocess, tempfile, time, urllib.request, shutil, zlib, struct, random
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PY = sys.executable
 tmp = tempfile.mkdtemp(prefix='vault-qg-'); lib = f'{tmp}/library'; card = f'{tmp}/card'; home = f'{tmp}/home'
 for d in (lib, f'{card}/DCIM', home): os.makedirs(d)
@@ -68,6 +68,12 @@ try:
     assert [x['key'] for x in call('/api/queue')['items']] == [x['key'] for x in q['items'] if x['key'] not in big['keys']]
     print('5. rescore keeps the remaining item queued'); rs = call('/api/queue/rescore', {}); assert rs['queued'] == 1 and not rs['filed'] and not rs['errors'], rs
     assert call('/api/queue/confirm-group', {'keys': ['nope'], 'folder': 'x/y'})['missing'] == ['nope']
+    print('6. not b-roll: out of the queue, kept aside, never in the library'); it = call('/api/queue')['items'][0]; n = call('/api/stats')['total']
+    assert call('/api/queue/not-broll', {'keys': [it['key'], 'nope']}) == {'set_aside': 1}
+    assert not call('/api/queue')['items'] and call('/api/stats')['total'] == n and not os.path.exists(it['path'])
+    assert os.path.exists(f"{lib}/00_INBOX/_not-broll/{os.path.basename(it['path'])}"), 'the file is kept'
+    assert not glob.glob(f"{tmp}/data/**/*{it['key']}*", recursive=True), 'its previews and text are gone'
+    call('/api/ingest/process', {}); time.sleep(3); assert not call('/api/queue')['items'], 'it does not come back'
     print('QUEUE GROUPS OK: rule auto-file → grouped card → split → group confirm → rescore')
 finally:
     srv.terminate(); shutil.rmtree(tmp, ignore_errors=True)

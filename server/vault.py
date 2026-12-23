@@ -1,7 +1,7 @@
 """Vault server: local search engine + tools over the B-roll library. Stdlib HTTP + SQLite FTS5 + numpy + on-device embeddings.
 Run: ./vault (or python -I server/vault.py)   → http://localhost:8787
 Never deletes anything. Export copies into ~/Movies/Vault/<project>/ (your editor's folder)."""
-import time, json, os, re, sqlite3, subprocess, threading, random, shutil, mimetypes, datetime as dt, collections, urllib.parse
+import time, json, os, glob, re, sqlite3, subprocess, threading, random, shutil, mimetypes, datetime as dt, collections, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np
 
@@ -254,14 +254,29 @@ def confirm_queue(key, folder, chapter=None, how='you'):
     ingest.ledger_add(src=it['path'], state='filed', id=row['id'], how=how)
     ingest.save_queue([x for x in q if x['key'] != key]); return {'id': row['id']}
 
-def confirm_group(keys, folder, chapter=None):
+def confirm_group(keys, folder, chapter=None, how='you'):
     """File every queued item in `keys` under one folder; each one also teaches the model (same logic as a single confirm)."""
     ids = []; missing = []
     for k in keys:
-        r = confirm_queue(k, folder, chapter)
+        r = confirm_queue(k, folder, chapter, how)
         if 'error' in r: missing.append(k)
         else: ids.append(r['id'])
     return {'filed': len(ids), 'ids': ids, 'missing': missing}
+
+def not_broll(keys):
+    """Finished edits, screenshots, anything private: out of the queue and never in the library. A video moves to <inbox>/_not-broll,
+    a photo stays only in its backup, and the previews and text read from it are removed."""
+    n = 0
+    for k in keys:
+        q = ingest.load_queue(); it = next((x for x in q if x['key'] == k), None)
+        if not it: continue
+        if not it.get('keep_source') and os.path.exists(it['path']):
+            os.makedirs(f'{ingest.INBOX}/_not-broll', exist_ok=True); shutil.move(it['path'], f"{ingest.INBOX}/_not-broll/{os.path.basename(it['path'])}")
+        ingest.ledger_add(src=it['path'], state='unusable', how='not b-roll')
+        for f in [f'{D}/qrec_{k}.json', f'{ingest.QT}/{k}.jpg'] + glob.glob(f'{ingest.FR}/{k}_*.jpg'):
+            if os.path.exists(f): os.remove(f)
+        ingest.save_queue([x for x in q if x['key'] != k]); n += 1
+    return {'set_aside': n}
 
 def _look_vec(it):
     try:
@@ -568,7 +583,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
             if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known(), on_done=_reload, extra=_waiting()))
             if path == '/api/queue/confirm': return self.send(200, confirm_queue(b['key'], b['folder'], b.get('chapter')))
-            if path == '/api/queue/confirm-group': return self.send(200, confirm_group(b['keys'], b['folder'], b.get('chapter')))
+            if path == '/api/queue/confirm-group': return self.send(200, confirm_group(b['keys'], b['folder'], b.get('chapter'), 'agent' if b.get('how') == 'agent' else 'you'))
+            if path == '/api/queue/not-broll': return self.send(200, not_broll(b['keys']))
             if path == '/api/queue/rescore': return self.send(200, ingest.rescore(FILER, MODEL, vision_known()))
             if path == '/api/queue/accept-all':   # file every queued item under its top suggestion (still logged as a human decision)
                 n = 0

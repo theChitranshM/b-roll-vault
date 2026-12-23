@@ -44,7 +44,7 @@ def ledger_add(**kw): open(LEDGER, 'a').write(json.dumps(dict(kw, when=dt.dateti
 # ---------- sources ----------
 def media_files(root):
     for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if not x.startswith('.') and x not in ('_unusable',)]
+        dirs[:] = [x for x in dirs if not x.startswith('.') and x not in ('_unusable', '_not-broll')]
         for f in sorted(files):
             e = os.path.splitext(f)[1].lower()
             if f.startswith('.') or e in SKIP_EXT or (e not in PHOTO and e not in VIDEO): continue
