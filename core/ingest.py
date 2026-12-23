@@ -66,6 +66,19 @@ def sources():
     return out
 
 # ---------- probe + frames ----------
+def _size(path, *keys):
+    out = subprocess.run(['sips'] + [a for k in keys for a in ('-g', k)] + [path], capture_output=True, text=True, timeout=300).stdout
+    return [int(m[1]) if (m := re.search(rf'{k}: (\d+)', out)) else 0 for k in keys]
+
+def still(path):
+    """HEIC → a JPEG beside the frames. iPhone photos are stored as tiles, and ffmpeg 9 won't scale a tiled image."""
+    if os.path.splitext(path)[1].lower() not in ('.heic', '.heif'): return path
+    o = f'{FR}/{tag_of(path)}_src.jpg'
+    if not os.path.exists(o):
+        w, h = _size(path, 'pixelWidth', 'pixelHeight')
+        subprocess.run(['sips', '-s', 'format', 'jpeg', '-Z', str(min(2400, max(w, h) or 2400)), path, '--out', o], capture_output=True, timeout=300)
+    return o
+
 def probe(path):
     pr = json.loads(subprocess.run(['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_streams', '-show_format', path], capture_output=True, text=True).stdout or '{}')
     v = next((s for s in pr.get('streams', []) if s.get('codec_type') == 'video'), {}); tags = pr.get('format', {}).get('tags', {}) or {}
@@ -74,6 +87,7 @@ def probe(path):
         if 'rotation' in sd: rot = abs(int(sd['rotation']))
     w, h = int(v.get('width', 0) or 0), int(v.get('height', 0) or 0)
     if rot in (90, 270): w, h = h, w
+    if os.path.splitext(path)[1].lower() in ('.heic', '.heif'): w, h = _size(path, 'pixelWidth', 'pixelHeight')   # ffprobe only sees one tile
     num, den = (v.get('avg_frame_rate', '0/1') + '/1').split('/')[:2]
     fps = round(float(num) / float(den), 2) if float(den or 0) else 0
     created = tags.get('com.apple.quicktime.creationdate') or tags.get('creation_time') or ''
@@ -98,9 +112,12 @@ def make_frames(path, key, pb):
     for i, f in enumerate(pts, 1):
         o = f'{FR}/{key}_{i}.jpg'
         if not os.path.exists(o):
-            cmd = ['ffmpeg', '-loglevel', 'error', '-y'] + (['-ss', str(pb['dur'] * f)] if ext in VIDEO else []) + ['-i', path, '-frames:v', '1', '-vf', 'scale=-2:480', o]
+            cmd = ['ffmpeg', '-loglevel', 'error', '-y'] + (['-ss', str(pb['dur'] * f)] if ext in VIDEO else []) + ['-i', still(path), '-frames:v', '1', '-vf', 'scale=-2:480', o]
             subprocess.run(cmd, capture_output=True, timeout=300)
         if os.path.exists(o): out.append(o)
+    if out and ext in ('.heic', '.heif'):   # the frame is the right way up, the stored size may not be
+        fw, fh = _size(out[0], 'pixelWidth', 'pixelHeight')
+        if (fh > fw) != (pb['h'] > pb['w']): pb['w'], pb['h'] = pb['h'], pb['w']
     return out
 
 def ocr_text(path, pb, key, n=3):
@@ -109,7 +126,7 @@ def ocr_text(path, pb, key, n=3):
     for i, f in enumerate(pts):
         o = f'{FR}/{key}_ocr{i}.jpg'
         if not os.path.exists(o):
-            cmd = ['ffmpeg', '-loglevel', 'error', '-y'] + (['-ss', str(pb['dur'] * f)] if ext in VIDEO else []) + ['-i', path, '-frames:v', '1', '-vf', 'scale=-2:1280', o]
+            cmd = ['ffmpeg', '-loglevel', 'error', '-y'] + (['-ss', str(pb['dur'] * f)] if ext in VIDEO else []) + ['-i', still(path), '-frames:v', '1', '-vf', 'scale=-2:1280', o]
             try: subprocess.run(cmd, capture_output=True, timeout=300)
             except Exception: pass
         if os.path.exists(o): fs.append(o)
@@ -209,6 +226,8 @@ def process_inbox(filer, model, vision_known, on_done=None, extra=None):
                     extra_txt = ocr_text(t[0], t[1], t[2])
                     if extra_txt: vmap[t[2]]['text'] = (vmap[t[2]].get('text', '') + ' ' + extra_txt).strip()
                 except Exception as ex: st['errors'].append(f'text {os.path.basename(t[0])}: {ex}')
+        for t in ts:   # the big in-between copies are done with
+            if os.path.exists(f'{FR}/{t[2]}_src.jpg'): os.remove(f'{FR}/{t[2]}_src.jpg')
         for v, t in zip(vmap.values(), ts): v['print'] = v.get('print', [])
         usable = [(r, t) for r, t in zip(rows, ts) if len(vmap[t[2]].get('print') or []) == 768]
         preds = {p['id']: p for p in model.predict([u[0] for u in usable], vmap)} if (model and usable) else {}
