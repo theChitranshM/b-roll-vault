@@ -16,6 +16,8 @@ cfg = {'name': 'Smoke', 'library': os.path.join(tmp, 'library'), 'data': os.path
 env = dict(os.environ, VAULT_CONFIG=json.dumps(cfg))
 py = sys.executable
 subprocess.run([py, '-m', 'core.build'], cwd=ROOT, env=env, check=True)
+subprocess.run([py, '-m', 'core.build', '--no-vision'], cwd=ROOT, env=env, check=True)   # a quick refresh keeps the look index (it once wiped 9,426 of them)
+import numpy as np; look = np.load(os.path.join(tmp, 'data', 'look.npy')); assert (np.linalg.norm(look, axis=1) > 0).all(), 'a quick refresh emptied the look index'
 srv = subprocess.Popen([py, 'server/vault.py'], cwd=ROOT, env=env)
 try:
     get = lambda p: json.load(urllib.request.urlopen(f'http://127.0.0.1:8799{p}', timeout=20))

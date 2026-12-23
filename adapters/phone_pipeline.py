@@ -89,33 +89,61 @@ def _latest_listing(R):
     return nows[-1] if nows else None
 
 
-def phone_plan(opts, recent_days=61):
-    """What could safely come OFF the phone: has a size-verified copy in Drive, not on the keep list, not recent raw edit footage,
-    not half of a pair. Pairs (Live Photo / edited) are listed separately: USB cannot delete them reliably."""
-    import re, datetime as dt
+RECENT_DAYS = 61
+
+def copy_of(opts):
+    """(phone file name, size) → (library id, library file name) for everything filed from the phone."""
+    R = os.path.expanduser(opts['workdir']); out = {}
+    for x in _jl(f'{R}/ingest_state.jsonl'):
+        for sz in {x.get('phone_size'), x.get('size')}:
+            if sz and x.get('key'): out[(x['key'].split('__', 1)[-1], int(sz))] = (x['id'], x['name'])
+    return out
+
+def keep_ids(opts):
+    """(name, size) of what the owner ticked "keep on my phone"."""
+    p = os.path.expanduser(opts['workdir']) + '/keep_ids.json'
+    return {(n, int(z)) for n, z in json.load(open(p))} if os.path.exists(p) else set()
+
+def keep(opts, rows):
+    p = os.path.expanduser(opts['workdir']) + '/keep_ids.json'; now = keep_ids(opts) | {(r['name'], int(r['size'])) for r in rows}
+    json.dump(sorted(now), open(p + '.new', 'w')); os.replace(p + '.new', p); return len(now)
+
+def in_use(opts):
+    """Library ids and phone file names used in an open edit, from a JSON list another tool keeps (opts.in_use). None = asked for but unreadable."""
+    if not opts.get('in_use'): return set()
+    try: return set(json.load(open(os.path.expanduser(opts['in_use']))))
+    except (OSError, ValueError, TypeError): return None
+
+def phone_plan(opts, find=None, recent_days=RECENT_DAYS):
+    """The videos that could come OFF the phone. Photos always stay. A video is offered only when it is older than recent_days,
+    is filed in the library with the same size (find(library name) → path, checked on disk), isn't on a keep list, isn't in an
+    open edit and isn't half of a Live/edited pair (USB can't remove those). Anything unclear stays on the phone."""
     R = os.path.expanduser(opts['workdir']); lst = _latest_listing(R)
     if not lst: return None
-    L = json.load(open(f'{R}/{lst}')); have = {}
-    for f, key in (('ingest_state.jsonl', 'key'), ('inbox_state.jsonl', 'key'), ('photos_state.jsonl', 'key')):
-        for l in open(f'{R}/{f}'):
-            try: x = json.loads(l); have[x[key]] = int(x.get('phone_size') or x.get('size') or 0)
-            except Exception: pass
-    keep = set(json.load(open(f'{R}/keep_all.json'))) if os.path.exists(f'{R}/keep_all.json') else set()
-    stuck = set(json.load(open(f'{R}/photos_not_exportable.json'))) if os.path.exists(f'{R}/photos_not_exportable.json') else set()
-    stem = lambda k: re.sub(r'__IMG_E', '__IMG_', re.sub(r'\.[^.]+$', '', k))
+    L = json.load(open(f'{R}/{lst}')); filed = copy_of(opts); mine = keep_ids(opts); busy = in_use(opts)
+    old_keep = set(json.load(open(f'{R}/keep_all.json'))) if os.path.exists(f'{R}/keep_all.json') else set()
+    stuck = not_exportable(opts) | {x['key'] for x in airdrop_needed(opts)}
     groups = {}
-    for r in L: groups.setdefault(stem(r['key']), []).append(r['key'])
+    for r in L: groups.setdefault(_stem(r['key']), []).append(r['key'])
     now = dt.datetime.now(dt.timezone.utc); safe, pairs, held = [], [], collections_counter()
     for r in L:
-        k = r['key']
-        if k not in have or have[k] != r['size']: held['no verified copy in Drive'] += 1; continue
-        if k in keep: held['on your keep list'] += 1; continue
-        if k in stuck: held['phone refuses export'] += 1; continue
+        k = r['key']; me = (r['name'], r['size'])
+        if r['uti'] != 'public.movie': held['photos (always stay)'] += 1; continue
         try: age = (now - dt.datetime.fromisoformat(r['date'].replace('Z', '+00:00'))).days
-        except Exception: age = 9999
-        if r['uti'] == 'public.movie' and re.search(r'__IMG_\d{4}\.(MOV|MP4)$', k, re.I) and age < recent_days: held['recent raw video (edit footage)'] += 1; continue
-        (pairs if len(groups[stem(k)]) > 1 else safe).append({'key': k, 'size': r['size'], 'date': r['date'][:10], 'kind': 'video' if r['uti'] == 'public.movie' else 'photo'})
-    return {'listing': lst, 'phone_items': len(L), 'safe': safe, 'pairs': pairs, 'held': dict(held), 'safe_bytes': sum(x['size'] for x in safe)}
+        except Exception: held['videos with no clear date'] += 1; continue
+        if age < recent_days: held['videos from the last 2 months'] += 1; continue
+        if k in old_keep or me in mine: held['videos you keep'] += 1; continue
+        if k in stuck or me not in filed: held['videos with no checked copy'] += 1; continue
+        if len(groups[_stem(k)]) > 1: held['halves of a pair'] += 1; pairs.append(k); continue
+        i, name = filed[me]
+        if busy is None or i in busy or r['name'] in busy: held['videos in an open edit' if busy is not None else 'waiting for the open edits list'] += 1; continue
+        if find:
+            p = find(name)
+            if not p or not os.path.exists(p) or os.path.getsize(p) != r['size']: held['videos with no checked copy'] += 1; continue
+        safe.append({'key': k, 'name': r['name'], 'size': r['size'], 'date': r['date'][:10], 'dur': round(r.get('duration') or 0), 'id': i, 'file': name})
+    safe.sort(key=lambda x: -x['size'])
+    return {'listing': lst, 'phone_items': len(L), 'phone_bytes': sum(r['size'] for r in L), 'safe': safe, 'pairs': pairs, 'held': dict(held),
+            'safe_bytes': sum(x['size'] for x in safe), 'recent_days': recent_days}
 
 
 def collections_counter():
@@ -285,6 +313,7 @@ def _get(opts, keys, dl, log, tag, wait_s=3600, stop=lambda: False):
         if not phone_connected(opts):
             if restarts >= 1: raise RuntimeError('Phone disconnected or locked. Plug in, unlock and press Sync again; it resumes where it stopped.')
             restarts += 1; log('Phone server stopped, restarting once…'); _start_srv(opts)
+            if not os.path.exists(f'{Q}/{tag}.job.done'): json.dump({'mode': 'get', 'dir': dl, 'keys': keys}, open(f'{Q}/{tag}.job', 'w'))   # the half-done one was set aside
         if time.time() - t0 > wait_s: raise RuntimeError('A batch took over an hour; stopped. Press Sync again to resume.')
 
 def backup(opts, new, log=lambda m: None, tick=lambda n: None, min_free_gb=5, stop=lambda: False):
@@ -326,8 +355,51 @@ def backup(opts, new, log=lambda m: None, tick=lambda n: None, min_free_gb=5, st
         json.dump(list(old.values()), open(f'{R}/airdrop_needed.json', 'w'), indent=1); write_airdrop_page(opts)
     res['refused'] = [r['key'] for r in refused]; return res
 
+def uploaded(path):
+    """True when the copy is really in the cloud, not only waiting to go up. A plain folder counts as it is."""
+    if '/CloudStorage/GoogleDrive' not in path: return os.path.exists(path)
+    i = subprocess.run(['/usr/bin/xattr', '-p', 'com.google.drivefs.item-id#S', path], capture_output=True, text=True).stdout.strip()
+    return bool(re.fullmatch(r'[A-Za-z0-9_-]{20,}', i)) and not i.startswith('local')
+
+def _delete(opts, rows, tag, words):
+    """One delete job. The phone tool refuses a key whose size isn't the one ticked, because keys can move between listings."""
+    R = os.path.expanduser(opts['workdir']); Q = f'{R}/queue'; d = f'{R}/deleted'; os.makedirs(d, exist_ok=True); _start_srv(opts)
+    p = f'{Q}/{tag}.job'
+    json.dump({'mode': 'delete', 'dir': d, 'keys': [r['key'] for r in rows], 'expect': {r['key']: r['size'] for r in rows}, 'approved': 'chitransh: ' + words}, open(p + '.new', 'w')); os.rename(p + '.new', p)
+    t0 = time.time()
+    while not os.path.exists(p + '.done'):
+        time.sleep(opts.get('poll', 3))
+        if not phone_connected(opts): raise RuntimeError('The phone was unplugged or locked. Some may already be gone; press Sync to see what is left.')
+        if time.time() - t0 > 900: raise RuntimeError('The phone took over 15 minutes to answer. Press Sync to see what is left.')
+
+def remove(opts, ticked, find, words, log=lambda m: None):
+    """Take the ticked videos off the phone. Everything is checked again on a fresh listing: the rules, the copy's size and that it
+    is uploaded. Five go first and a new listing must prove they are gone before the rest go. Permanent on the phone."""
+    R = os.path.expanduser(opts['workdir']); want = {(r['name'], int(r['size'])) for r in ticked}; stamp = time.strftime('d%m%d%H%M%S')
+    def fresh():
+        list_phone(opts, log); return phone_plan(opts, find)
+    def there():
+        return {(r['name'], r['size']) for r in json.load(open(f"{R}/{_latest_listing(R)}"))}
+    log('Checking every copy again…'); go = [r for r in fresh()['safe'] if (r['name'], r['size']) in want and uploaded(find(r['file']))]
+    left = len(want) - len(go); gone = []
+    if not go: return {'removed': 0, 'bytes': 0, 'left': left, 'why': 'None of them passed the checks, so nothing was removed.'}
+    why = ''; first, rest = go[:5], {(r['name'], r['size']) for r in go[5:]}
+    def prove(rows):
+        here = there(); ok = [r for r in rows if (r['name'], r['size']) not in here]; gone.extend(ok)
+        with open(f'{R}/deleted/removed.jsonl', 'a') as f:
+            for r in ok: f.write(json.dumps({'at': dt.datetime.now().isoformat(timespec='seconds'), 'by': words, **r}) + '\n')
+        return len(ok) == len(rows)
+    log(f'Removing the first {len(first)}…'); _delete(opts, first, stamp + '_first', words); plan = fresh()
+    if not prove(first): why = 'The phone kept some of the first ones, so I stopped there.'
+    elif rest:
+        todo = [r for r in plan['safe'] if (r['name'], r['size']) in rest]
+        for i in range(0, len(todo), 40): log(f'Removing {len(first) + i + 1} to {len(first) + min(i + 40, len(todo))} of {len(go)}…'); _delete(opts, todo[i:i + 40], f'{stamp}_{i:04d}', words)
+        list_phone(opts, log)
+        if not prove(todo): why = 'The phone kept some of them.'
+    return {'removed': len(gone), 'bytes': sum(r['size'] for r in gone), 'left': len(want) - len(gone), 'why': why or (f'{left} no longer passed the checks and stayed.' if left else '')}
+
 def write_airdrop_page(opts):
-    R = os.path.expanduser(opts['workdir']); items = sorted(airdrop_needed(opts), key=lambda x: (x['kind'], x['date'])); os.makedirs(f'{R}/review', exist_ok=True)
+    R = os.path.expanduser(opts['workdir']); items = sorted(refused_items(opts), key=lambda x: (x['kind'], x['date']), reverse=True); os.makedirs(f'{R}/review', exist_ok=True)
     rows = ''.join(f"<tr><td>{x['name']}</td><td>{x['date']}</td><td>{x['kind']}</td></tr>" for x in items)
     open(f'{R}/review/airdrop_needed.html', 'w').write(f"<!doctype html><meta charset=utf-8><title>AirDrop these</title><body style='font:15px system-ui;margin:30px'><h2>The phone would not hand these over by cable ({len(items)})</h2>"
         f"<p>In Photos on the phone, select them, tap Share, AirDrop to this Mac, and save into <b>~/Downloads/AirDrop-phone</b>. Vault picks them up from there. The phone keeps its copies.</p><table cellpadding=6><tr><th align=left>Name</th><th align=left>Date</th><th align=left>Kind</th></tr>{rows}</table>")

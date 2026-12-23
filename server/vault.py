@@ -16,7 +16,7 @@ CHAPTER_ORDER = [c['name'] for c in CFG.get('chapters', [])]
 PYTHON = sys.executable
 
 def db():
-    c = sqlite3.connect(f'{D}/vault.db', check_same_thread=False); c.row_factory = sqlite3.Row; return c
+    c = sqlite3.connect(f'{D}/vault.db', check_same_thread=False, timeout=60); c.row_factory = sqlite3.Row; return c
 DB = db(); LOCK = threading.RLock()
 
 class Index:
@@ -226,10 +226,12 @@ def export(ids, project):
     return job
 
 def ai_meter():
-    rows = DB.execute("select notes from items").fetchall(); total = len(rows)
-    auto = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (auto'))
-    rule = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (rule'))
-    human = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (you'))
+    total = len(IDX.items); how = {}   # from the filing ledger: a rebuild rewrites the notes, so they can't be the count
+    if os.path.exists(f'{D}/ledger.jsonl'):
+        for l in open(f'{D}/ledger.jsonl'):
+            x = json.loads(l)
+            if x.get('id') in IDX.items and x.get('how'): how[x['id']] = x['how']
+    auto, rule, human = (sum(h.startswith(k) for h in how.values()) for k in ('auto', 'rule', 'you'))
     ev = json.load(open(f'{D}/autotag_eval.json')) if os.path.exists(f'{D}/autotag_eval.json') else None
     q = ingest.load_queue()
     vids = DB.execute("select count(*) from items where kind='Videos'").fetchone()[0]
@@ -351,9 +353,9 @@ def phone_sync():
         if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
         cur = 3; step(3, 'running')
         subprocess.run([PYTHON, '-m', 'core.build', '--no-thumbs', '--no-vision'], cwd=A, capture_output=True); _reload(); step(3, 'done', f'{len(IDX.items):,} items searchable')
-        cur = 4; step(4, 'running'); pl = pp.phone_plan(ph) or {}
-        json.dump({k: v for k, v in pl.items() if k != 'safe'} | {'safe_count': len(pl.get('safe', []))}, open(f'{D}/phone_plan.json', 'w'))
-        step(4, 'done', f"{len(pl.get('safe', []))} items could come off (preview only, nothing is deleted)")
+        cur = 4; step(4, 'running'); pl = pp.phone_plan(ph, _find) or {}
+        json.dump({k: v for k, v in pl.items() if k not in ('safe', 'pairs')} | {'safe_count': len(pl.get('safe', []))}, open(f'{D}/phone_plan.json', 'w'))
+        step(4, 'done', f"{len(pl.get('safe', []))} old videos could come off if you say so (nothing is removed by a sync)")
     except pp.Stopped as e:
         SYNC['steps'][cur].update(status='stopped', detail=str(e)); SYNC['stopped'] = True
     except Exception as e:
@@ -363,6 +365,33 @@ def phone_sync():
             if ph and pp.phone_connected(ph): pp.stop_srv(ph)
         except Exception: pass
         SYNC['running'] = False; SYNC_LOCK.release()
+
+REMOVE = {}
+def _find(name):   # library file name → where it is now
+    return BY_NAME().get(name)
+def BY_NAME():
+    if getattr(IDX, 'named', None) is None or IDX.named[0] is not IDX.items: IDX.named = (IDX.items, {os.path.basename(x['path']): x['path'] for x in IDX.items.values()})
+    return IDX.named[1]
+
+def old_videos():
+    ph = _phone_opts()
+    if not ph: return {'error': 'no phone adapter configured'}
+    from adapters import phone_pipeline as pp
+    pl = pp.phone_plan(ph, _find)
+    if not pl: return {'error': 'No phone listing yet. Plug it in and press Sync.'}
+    return dict(pl, pairs=len(pl['pairs']), job=dict(REMOVE))
+
+def remove_from_phone(rows):
+    ph = _phone_opts(); from adapters import phone_pipeline as pp
+    REMOVE.clear(); REMOVE.update(running=True, detail='Starting…')
+    try:
+        REMOVE.update(pp.remove(ph, rows, _find, f"ticked {len(rows)} videos on the Phone page {dt.datetime.now().isoformat(timespec='minutes')}", lambda m: REMOVE.update(detail=m)), detail='Done')
+    except Exception as e: REMOVE.update(error=str(e), detail='Stopped')
+    finally:
+        try:
+            if pp.phone_connected(ph): pp.stop_srv(ph)
+        except Exception: pass
+        REMOVE['running'] = False; SYNC_LOCK.release()
 
 def watcher():
     """Every minute: if files appeared in a watch folder (AirDrop) and nothing else is running, ingest them."""
@@ -386,7 +415,12 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def body(self):
         n = int(self.headers.get('Content-Length') or 0); return json.loads(self.rfile.read(n) or b'{}')
+    def mine(self):
+        """Only this Mac's own page (or a local tool) may ask: a website open in the browser can also reach localhost."""
+        ok = {f'{h}:{PORT}' for h in ('127.0.0.1', 'localhost', '[::1]')}; o = self.headers.get('Origin')
+        return self.headers.get('Host') in ok and (not o or o.split('://')[-1] in ok)
     def do_GET(self):
+        if not self.mine(): return self.send(403, {'error': 'local only'})
         u = urllib.parse.urlparse(self.path); p = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; path = u.path
         try:
             if path in ('/', '/index.html'): return self.file(f'{W}/index.html')
@@ -451,11 +485,7 @@ class H(BaseHTTPRequestHandler):
                 data = json.load(open(f)) if os.path.exists(f) else []
                 return self.send(200, {'folders': data, 'free_gb': round(shutil.disk_usage('/').free / 1e9, 1), 'pending': not fresh})
             if path == '/api/phone/plan':
-                ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
-                if not ph: return self.send(200, {'error': 'no phone adapter configured'})
-                from adapters import phone_pipeline as pp
-                pl = pp.phone_plan(ph) or {}
-                pl['safe'] = pl.get('safe', [])[:400]; pl['pairs'] = len(pl.get('pairs', [])); return self.send(200, pl)
+                return self.send(200, old_videos())
             if path == '/api/phone/dates':
                 ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
                 if not ph: return self.send(200, {'error': 'no phone adapter configured'})
@@ -475,6 +505,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e: return self.send(500, {'error': str(e)})
     def do_POST(self):
         global MODEL
+        if not self.mine(): return self.send(403, {'error': 'local only'})
         path = urllib.parse.urlparse(self.path).path; b = self.body()
         try:
             if path == '/api/kit': return self.send(200, kit_match(b.get('lines', []), int(b.get('per', 6)), b.get('orient') or None, b.get('unused', True)))
@@ -505,6 +536,15 @@ class H(BaseHTTPRequestHandler):
                 if not _phone_opts(): return self.send(200, {'error': 'no phone adapter configured'})
                 if not SYNC_LOCK.acquire(blocking=False): return self.send(200, {'error': 'already running'})
                 threading.Thread(target=phone_sync, daemon=True).start(); return self.send(200, {'started': True})
+            if path in ('/api/phone/keep', '/api/phone/remove'):
+                pl = old_videos(); keys = set(b.get('keys') or []); rows = [r for r in pl.get('safe', []) if r['key'] in keys]
+                if not rows or len(rows) != len(keys): return self.send(409, {'error': 'That list is out of date. Look again and tick them once more.'})
+                if path.endswith('keep'):
+                    from adapters import phone_pipeline as pp
+                    return self.send(200, {'kept': pp.keep(_phone_opts(), rows)})
+                if b.get('count') != len(rows): return self.send(409, {'error': 'The number you confirmed does not match the list.'})
+                if not SYNC_LOCK.acquire(blocking=False): return self.send(200, {'error': 'Busy with a sync. Try again when it is done.'})
+                threading.Thread(target=remove_from_phone, args=(rows,), daemon=True).start(); return self.send(200, {'started': True})
             if path == '/api/phone/stop':
                 if SYNC.get('running'): SYNC['stop'] = True
                 return self.send(200, {'stopping': bool(SYNC.get('running'))})

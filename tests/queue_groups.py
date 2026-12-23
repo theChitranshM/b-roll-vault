@@ -24,9 +24,9 @@ for cat, rgb in COL.items():
 # one "shoot": 4 near-identical grey/purple-ish shots the model cannot place confidently, taken minutes apart
 for i in range(4): png(f'{card}/DCIM/IMG_2025-03-15_13{i}000.png', (128, 90, 140), seed=300 + i)
 png(f'{card}/DCIM/IMG_2025-03-15_140000.png', (200, 200, 40), seed=400, bars=True)            # a different-looking item
-png(f'{card}/DCIM/IMG_2025-03-16_120000_receipt.png', (150, 150, 150), seed=500, bars=True)   # file name hits the rule → auto-files
+png(f'{card}/DCIM/IMG_2025-03-16_120000_receipt.png', (150, 150, 150), seed=500, bars=True)   # file name hits the rule → auto-files (auto_conf 1.0: the toy colour model may not file anything by itself)
 cfg = {'name': 'QG', 'library': lib, 'data': f'{tmp}/data', 'port': 8797, 'adapters': [], 'exclude': ['00_INBOX'], 'chapters': [{'name': 'colours'}],
-       'ingest': {'min_free_gb': 0.1, 'auto_conf': 0.97}, 'rules': [{'match': 'RECEIPT|invoice', 'folder': 'red-things/all', 'chapter': 'colours'}]}
+       'ingest': {'min_free_gb': 0.1, 'auto_conf': 1.0}, 'rules': [{'match': 'RECEIPT|invoice', 'folder': 'red-things/all', 'chapter': 'colours'}]}
 env = dict(os.environ, VAULT_CONFIG=json.dumps(cfg), HOME=home)
 subprocess.run([PY, '-m', 'core.build'], cwd=ROOT, env=env, check=True, capture_output=True)
 subprocess.run([PY, '-m', 'core.autotag', 'train'], cwd=ROOT, env=env, check=True, capture_output=True)
