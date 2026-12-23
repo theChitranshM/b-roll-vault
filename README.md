@@ -50,7 +50,7 @@ Needs Python 3 and the Xcode Command Line Tools (`xcode-select --install`). The 
 | `rules` | text rules for the auto-tagger: `[{"match": "receipt|invoice", "folder": "category/sub", "chapter": "optional", "idea": "optional"}]`. `match` is a case-insensitive regex run against the text read in the image (larger frames), Vision labels and the file name. A hit is confident, so the item files itself (shown as "Sorted by rule" in the AI meter); the rule also appears as a labelled `rule: …` suggestion in the queue |
 | `synonyms` | your own words and what to also look for: `{"home town": "street temple market"}` |
 | `ops` | your own scripts as buttons in the Library tab: `{"file-inbox": ["python3", "~/scripts/file_inbox.py"]}` |
-| `adapters` | optional plug-ins that merge richer metadata you already have (see `adapters/`). `phone_pipeline` also takes `me_tag` (the word your tags use for you) and `approver` |
+| `adapters` | optional plug-ins that merge richer metadata you already have (see `adapters/`). `phone_pipeline` is the iPhone sync, see below |
 
 ## How it works
 
@@ -87,14 +87,19 @@ taggers that built the first library put near-identical shots in the same subfol
 
 ## Phone sync (optional adapter)
 
-**You need your own USB helper for this.** The tab is here, but the small Mac program that talks to the phone (`phone_srv`, `phone` and `evict` in the adapter's `tools` folder) is not in this repo. Without it, leave `adapters` empty: the tab stays hidden and everything else works.
+Add this to `config.json` and restart the Vault. `setup.sh` has already built the Mac program that talks to the phone (`tools/phone/phone.swift`, Apple's ImageCaptureCore, nothing to install on the phone).
 
-With the `phone_pipeline` adapter configured (`workdir`, `tools`, `photos_archive` in your git-ignored `config.json`), the **Phone** tab's **Sync phone** runs the whole pass with per-step status:
+```json
+"adapters": [{"type": "phone_pipeline"}]
+```
+
+Plug the iPhone in, unlock it, tap **Trust**, then press **Sync phone** in the **Phone** tab. It never starts by itself. Photos go to a `Phone Photos` folder next to your library (`photos_archive` changes that) and videos go to the library inbox. Each step shows how it went:
 list the phone over USB → copy what is new (photos to the archive folder, videos to the library inbox, size-verified, then made online-only) → read and tag the new items on-device (no AI; unsure ones go to the review queue) → refresh search → update the list of old videos that could come off.
 
 - **A sync only copies.** It never removes anything from the phone, the library or the Mac.
-- **Old videos, only when you say so.** The Phone tab offers videos older than 2 months that have a same-size copy in the library. Photos, recent videos, Live/edited pairs, anything in an open edit (`in_use`, a JSON list of library ids or phone file names) and what you press *Keep* on all stay. Nothing is ticked for you. Removing checks every file again on a fresh listing, takes five first and proves they are gone before the rest. Removal over the cable is permanent on the phone. The cable can't see your favourites or drafts made on the phone.
+- **Old videos, only when you say so.** The Phone tab offers videos older than 2 months that have a same-size copy in the library. Photos, recent videos, Live/edited pairs, anything in an open edit (`in_use`, a JSON list of library ids or phone file names) and what you press *Keep* on all stay. Nothing is ticked for you. Removing checks every file again on a fresh listing, takes five first and proves they are gone before the rest. The phone program checks once more by itself: it refuses photos, videos from the last 61 days and any file whose size isn't the ticked one. **Removal over the cable is permanent: there is no Recently Deleted for it.** The cable can't see your favourites or drafts made on the phone.
 - The page and its API answer only to this Mac's own page, so a website open in your browser can't press the button.
+- **How far it is tested:** copying has run on one real iPhone. Removal has only run against a fake phone in the tests, so start with one video you don't need.
 - Items the phone refuses over USB (error -9934) are listed with an **AirDrop these** button that opens the watch folder (`ingest.watch`, default `~/Downloads/AirDrop-phone`). Anything dropped there is copied, verified and tagged automatically.
 - A locked phone stops the run with a plain message; nothing loops. **Stop** ends it after the current item. Press Sync again to resume (a second run copies nothing twice; it stops with a message if the Mac drops under 5 GB free).
 - Backed-up photos are tagged and *copied* into the library; the archive copy is never moved.
@@ -113,7 +118,7 @@ The **Tidy** tab finds what can leave your Mac **without losing anything**, unde
 **Grouped review queue.** Queued items that look alike (look-vector cosine similarity, boosted when shot close in time; `ingest.group_sim`, default 0.8) share one card with a thumbnail strip, an item count and pooled top-3 suggestions (members' probabilities averaged). One pick files the whole group (`POST /api/queue/confirm-group {keys, folder}`) and teaches the model with every member; hover a thumbnail and press *only this one* to split it out. `POST /api/queue/rescore` re-scores what is waiting with the current model and rules.
 
 Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, group_sim, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
-ideas to keywords so new footage is tagged for them. Tests: `python -m unittest discover -s tests -p "test_*.py"` (request guard, no Mac needed), `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
+ideas to keywords so new footage is tagged for them. Tests: `python -m unittest discover -s tests -p "test_*.py"` (request guard, no Mac needed), `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_rule.py` (what the phone program may delete), `python tests/vision_hang.py` (the text reader freezing) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
 
 ## Privacy & safety
 

@@ -449,7 +449,7 @@ class H(BaseHTTPRequestHandler):
             if path == '/api/facets': return self.send(200, facets())
             if path == '/api/config':
                 return self.send(200, {k: CFG.get(k) for k in ('name', 'tagline', 'accent', 'examples')} | {'chapters': [{'name': c['name'], 'color': c.get('color', '#94a3b8')} for c in CFG.get('chapters', [])],
-                                      'me': any(a['type'] == 'phone_pipeline' for a in CFG.get('adapters', [])), 'phone': bool(PHONE), 'ops': list(CFG.get('ops', {})), 'library': CFG['library']})
+                                      'me': any(a.get('me_tag') for a in CFG.get('adapters', [])), 'phone': bool(PHONE), 'ops': list(CFG.get('ops', {})), 'library': CFG['library']})
             if path == '/api/dups':
                 seen, groups = set(), []
                 for i in sorted(IDX.dups, key=lambda i: IDX.items.get(i, {}).get('date', '')):

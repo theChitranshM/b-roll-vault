@@ -1,6 +1,7 @@
-"""Adapter: richer metadata from the phone clean-up / B-roll pipeline (ingest_state.jsonl + catalogue.csv + agent tags).
-Matches library files by file name. Returns {file name: fields}. Enable in config.json:
-  "adapters": [{"type": "phone_pipeline", "workdir": "~/path/to/work/phone"}]"""
+"""Adapter: sync an iPhone over USB, and merge what earlier runs recorded (ingest_state.jsonl, plus catalogue.csv and tag files if you
+have them). Matches library files by file name. Returns {file name: fields}. Enable in config.json:
+  "adapters": [{"type": "phone_pipeline"}]
+Optional: workdir (records and listings, default data/phone), tools (default tools/phone), photos_archive, in_use, me_tag, approver."""
 import json, os, csv, glob, re
 import datetime as dt
 
@@ -10,7 +11,7 @@ def gps(s):
 
 def load(opts):
     R = os.path.expanduser(opts['workdir']); who = opts.get('me_tag', 'me')   # the word your own tags use for you
-    state = [json.loads(l) for l in open(f'{R}/ingest_state.jsonl')]
+    state = _jl(f'{R}/ingest_state.jsonl')
     cat = {r[0]: r for r in csv.reader(open(f'{R}/catalogue.csv'))} if os.path.exists(f'{R}/catalogue.csv') else {}
     detail = {}
     for f in sorted(glob.glob(f'{R}/detail/tags_*.jsonl')):
@@ -68,9 +69,8 @@ def after_file(row, rec, opts):
 def known_md5(opts):
     """md5 → library item id (card + inbox imports record md5s)."""
     R = os.path.expanduser(opts['workdir']); key2id = {}
-    for l in open(f'{R}/ingest_state.jsonl'):
-        try: s = json.loads(l); key2id[s['key']] = s['id']; (s.get('md5') and key2id.__setitem__('md5:' + s['md5'], s['id']))
-        except Exception: pass
+    for s in _jl(f'{R}/ingest_state.jsonl'):
+        if s.get('key') and s.get('id'): key2id[s['key']] = s['id']; (s.get('md5') and key2id.__setitem__('md5:' + s['md5'], s['id']))
     out = {k[4:]: v for k, v in key2id.items() if k.startswith('md5:')}
     for f in ('dji_state.jsonl', 'inbox_meta.jsonl'):
         p = f'{R}/{f}'

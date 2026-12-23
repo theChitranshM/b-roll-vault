@@ -8,3 +8,6 @@ __pycache__/
 assets/Vault.iconset/
 SPEC.personal.md
 .venv
+tools/phone/phone
+tools/phone/phone_srv
+tools/phone/evict

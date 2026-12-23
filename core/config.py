@@ -11,4 +11,8 @@ def load():
     d = os.path.expanduser(cfg['data']); cfg['data'] = d if os.path.isabs(d) else os.path.join(ROOT, d)
     os.makedirs(os.path.join(cfg['data'], 'thumbs'), exist_ok=True)
     cfg['root'] = ROOT
+    for a in cfg.get('adapters', []):
+        if a['type'] != 'phone_pipeline': continue
+        a.setdefault('tools', os.path.join(ROOT, 'tools', 'phone'))
+        if 'workdir' not in a: a['workdir'] = os.path.join(cfg['data'], 'phone'); os.makedirs(a['workdir'], exist_ok=True)
     return cfg
