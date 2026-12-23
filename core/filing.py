@@ -42,7 +42,7 @@ def make_filer(DB, LOCK, reload_idx):
             tags = ', '.join(x.replace('-', ' ') for x in rec.get('ideas', []))
             row = dict(id=iid, name=name, rel=os.path.relpath(dst, LIB), path=dst, kind=rec['kind'], category=category, sub=sub, chapter=chapter,
                        year=f'{when:%Y}', date=rec['date'], month=f'{when:%Y-%m}', season=season(when.month), tod=tod(when.hour), light=rec['light'], framing='', move='',
-                       mood='', beat='', quality=rec['quality'], him=0, faces=rec.get('faces', 0), place='', area='', lat=None, lon=None, orient=rec['orient'], w=pb['w'], h=pb['h'],
+                       mood='', beat='', quality=rec['quality'], me=0, faces=rec.get('faces', 0), place='', area='', lat=None, lon=None, orient=rec['orient'], w=pb['w'], h=pb['h'],
                        fps=pb['fps'], dur=pb['dur'], audio=int(pb['audio']), size=os.path.getsize(dst), cloud=0, drive='', shot=shot, tags=tags, notes=notes,
                        labels=rec['labels'], ocr=rec['ocr'], used='')
             cols = list(row.keys())

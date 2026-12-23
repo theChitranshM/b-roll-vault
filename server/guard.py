@@ -1,6 +1,6 @@
 """Request guards for the Vault server. Stdlib only, no side effects, so they can be tested without the library.
 
-The server binds to 127.0.0.1 and ::1, but a web page open in his browser can still reach it. These checks stop that:
+The server binds to 127.0.0.1 and ::1, but a web page open in your browser can still reach it. These checks stop that:
 - Host must be this machine (blocks DNS rebinding).
 - A POST must be JSON and, when the browser says where it came from, from the Vault page itself (blocks cross-site forms).
 - GETs that run a Mac command (reveal, open) refuse a cross-site request.

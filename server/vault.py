@@ -1,24 +1,26 @@
 """Vault server: local search engine + tools over the B-roll library. Stdlib HTTP + SQLite FTS5 + numpy + on-device embeddings.
-Run: ~/ai-video-editor/tools/phone/.venv/bin/python -I server/vault.py   → http://localhost:8787
-Never deletes anything. Export copies into ~/Movies/Vault/<project>/ (the Edits sandbox)."""
+Run: ./vault (or python -I server/vault.py)   → http://localhost:8787
+Never deletes anything. Export copies into ~/Movies/Vault/<project>/ (your editor's folder)."""
 import time, json, os, re, sqlite3, subprocess, threading, random, shutil, mimetypes, datetime as dt, collections, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np
 
-import sys
+import sys, ctypes
+if sys.platform == 'darwin':   # a background start may not fetch cloud-only files unless it says so; ffmpeg and the rest inherit this
+    ctypes.CDLL(None).setiopolicy_np(3, 0, 2)   # IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, process, ON
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # server/guard.py
 import guard
 from core.config import load as load_cfg
 CFG = load_cfg(); A = CFG['root']; D = CFG['data']; W = f'{A}/web'
 PHONE = next((os.path.expanduser(a['workdir']) for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
-R = PHONE or D; TOOLS = os.path.join(os.path.dirname(PHONE.rstrip('/')).replace('/work', ''), 'tools/phone') if PHONE else ''
+R = PHONE or D
 MOVIES = CFG['export_dir']; PORT = int(os.environ.get('VAULT_PORT', CFG.get('port', 8787)))
 CHAPTER_ORDER = [c['name'] for c in CFG.get('chapters', [])]
 PYTHON = sys.executable
 
 def db():
-    c = sqlite3.connect(f'{D}/vault.db', check_same_thread=False); c.row_factory = sqlite3.Row; return c
+    c = sqlite3.connect(f'{D}/vault.db', check_same_thread=False, timeout=60); c.row_factory = sqlite3.Row; return c
 DB = db(); LOCK = threading.RLock()
 
 class Index:
@@ -55,13 +57,13 @@ WORDS = {'vertical': ('orient', 'vertical'), 'portrait': ('orient', 'vertical'),
          'night': ('light', 'night'), 'golden': ('light', 'golden'), 'sunset': ('light', 'golden'), 'daytime': ('light', 'day'),
          'photo': ('kind', 'Photos'), 'photos': ('kind', 'Photos'), 'picture': ('kind', 'Photos'), 'pictures': ('kind', 'Photos'),
          'video': ('kind', 'Videos'), 'videos': ('kind', 'Videos'), 'clip': ('kind', 'Videos'), 'clips': ('kind', 'Videos'),
-         'me': ('him', 1), 'myself': ('him', 1), 'selfie': ('him', 1)}
+         'me': ('me', 1), 'myself': ('me', 1), 'selfie': ('me', 1)}
 SYN = {'coding': 'code laptop screen typing desk programming', 'code': 'laptop screen typing', 'programming': 'laptop screen code typing',
        'gym': 'workout fitness exercise', 'workout': 'gym fitness exercise', 'coffee': 'cafe espresso latte iced', 'cafe': 'coffee latte espresso',
        'robot': 'robotics hardware circuit board arduino', 'robots': 'robot robotics hardware', 'hackathon': 'event team laptops badge stage',
        'party': 'club night out friends dance', 'friends': 'friend group people',
        'home': 'living room kitchen bedroom', 'drive': 'driving car road', 'driving': 'car road highway', 'food': 'eating restaurant meal dish',
-       'study': 'studying books library campus', 'campus': 'sfu university study', 'work': 'office desk laptop', 'office': 'desk work laptop',
+       'study': 'studying books library campus', 'campus': 'university study', 'work': 'office desk laptop', 'office': 'desk work laptop',
        'travel': 'airport flight city trip', 'flight': 'airport plane', 'sunset': 'golden sky evening', 'rain': 'rainy wet weather',
        'snow': 'winter snowy', 'concert': 'stage music crowd', 'setup': 'desk monitor keyboard', 'build': 'building hardware making',
        'graduation': 'gown convocation diploma', 'family': 'mom dad parents home', 'festival': 'diwali holi celebration'}
@@ -88,7 +90,7 @@ def filtered(p):
         if yt and it['year'] > yt: continue
         if p.get('light') and it['light'] != p['light']: continue
         if p.get('orient') and it['orient'] != p['orient']: continue
-        if p.get('him') in (1, '1', 'true') and not it['him']: continue
+        if p.get('me') in (1, '1', 'true') and not it['me']: continue
         if p.get('quality') and it['quality'] != p['quality']: continue
         if p.get('place') and p['place'].lower() not in f"{it['place']} {it['area']}".lower(): continue
         if p.get('dur_min') and it['dur'] < float(p['dur_min']): continue
@@ -153,7 +155,7 @@ load_user()
 
 def card(i):
     it = IDX.items[i]
-    return {k: it[k] for k in ('id', 'kind', 'shot', 'chapter', 'category', 'sub', 'year', 'date', 'light', 'orient', 'dur', 'him', 'faces', 'place', 'quality')} | \
+    return {k: it[k] for k in ('id', 'kind', 'shot', 'chapter', 'category', 'sub', 'year', 'date', 'light', 'orient', 'dur', 'me', 'faces', 'place', 'quality')} | \
            {'used': bool(it['used'] or USED.get(i)), 'liked': bool(NOTES.get(i, {}).get('liked'))}
 
 # ---------- features ----------
@@ -173,7 +175,7 @@ def arc(chapters, per=6):
         ids = [i for i, it in IDX.items.items() if it['chapter'] == ch]
         def rank(i):
             it = IDX.items[i]
-            return (it['quality'] == 'good') * 2 + it['him'] + (it['quality'] != 'poor') + random.random() * 0.8
+            return (it['quality'] == 'good') * 2 + it['me'] + (it['quality'] != 'poor') + random.random() * 0.8
         ids.sort(key=rank, reverse=True)
         chosen, months = [], set()
         for i in ids:   # variety: spread across months
@@ -190,7 +192,7 @@ def stats():
     by_place = C(re.split(r',\s*', i['place'])[0] for i in its if i['place'])
     days = C(i['date'][:10] for i in its)
     return {'total': len(its), 'videos': len(vids), 'photos': len(its) - len(vids), 'hours': round(sum(i['dur'] for i in vids) / 3600, 1),
-            'gb': round(sum(i['size'] for i in its) / 1e9, 1), 'him': sum(i['him'] for i in its),
+            'gb': round(sum(i['size'] for i in its) / 1e9, 1), 'me': sum(i['me'] for i in its),
             'years': sorted(C(i['year'] for i in its).items()), 'chapters': C(i['chapter'] for i in its).most_common(),
             'categories': C(i['category'] for i in its).most_common(), 'places': by_place.most_common(15),
             'light': C(i['light'] for i in its if i['light']).most_common(), 'tod': C(i['tod'] for i in its if i['tod']).most_common(),
@@ -228,10 +230,12 @@ def export(ids, project):
     return job
 
 def ai_meter():
-    rows = DB.execute("select notes from items").fetchall(); total = len(rows)
-    auto = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (auto'))
-    rule = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (rule'))
-    human = sum(1 for r in rows if (r['notes'] or '').startswith('filed by local auto-tagger (you'))
+    total = len(IDX.items); how = {}   # from the filing ledger: a rebuild rewrites the notes, so they can't be the count
+    if os.path.exists(f'{D}/ledger.jsonl'):
+        for l in open(f'{D}/ledger.jsonl'):
+            x = json.loads(l)
+            if x.get('id') in IDX.items and x.get('how'): how[x['id']] = x['how']
+    auto, rule, human = (sum(h.startswith(k) for h in how.values()) for k in ('auto', 'rule', 'you'))
     ev = json.load(open(f'{D}/autotag_eval.json')) if os.path.exists(f'{D}/autotag_eval.json') else None
     q = ingest.load_queue()
     vids = DB.execute("select count(*) from items where kind='Videos'").fetchone()[0]
@@ -273,7 +277,7 @@ def queue_view(split=()):
 OPS = {}
 def run_op(name):
     cmds = {'rebuild-index': [PYTHON, '-m', 'core.build'], 'rebuild-fast': [PYTHON, '-m', 'core.build', '--no-thumbs', '--no-vision']}
-    if PHONE: cmds |= {'file-inbox': ['python3', '-I', f'{TOOLS}/file_inbox.py'], 'catalogue': ['python3', '-I', f'{TOOLS}/build_catalogue.py']}
+    cmds |= {k: [os.path.expanduser(a) for a in v] for k, v in CFG.get('ops', {}).items()}   # your own scripts, from config.json
     if name not in cmds: return None
     log = f'{D}/op_{name}.log'
     p = subprocess.Popen(cmds[name], stdout=open(log, 'w'), stderr=subprocess.STDOUT, cwd=A if name.startswith('rebuild') else R)
@@ -353,9 +357,9 @@ def phone_sync():
         if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
         cur = 3; step(3, 'running')
         subprocess.run([PYTHON, '-m', 'core.build', '--no-thumbs', '--no-vision'], cwd=A, capture_output=True); _reload(); step(3, 'done', f'{len(IDX.items):,} items searchable')
-        cur = 4; step(4, 'running'); pl = pp.phone_plan(ph) or {}
-        json.dump({k: v for k, v in pl.items() if k != 'safe'} | {'safe_count': len(pl.get('safe', []))}, open(f'{D}/phone_plan.json', 'w'))
-        step(4, 'done', f"{len(pl.get('safe', []))} items could come off (preview only, nothing is deleted)")
+        cur = 4; step(4, 'running'); pl = pp.phone_plan(ph, _find) or {}
+        json.dump({k: v for k, v in pl.items() if k not in ('safe', 'pairs')} | {'safe_count': len(pl.get('safe', []))}, open(f'{D}/phone_plan.json', 'w'))
+        step(4, 'done', f"{len(pl.get('safe', []))} old videos could come off if you say so (nothing is removed by a sync)")
     except pp.Stopped as e:
         SYNC['steps'][cur].update(status='stopped', detail=str(e)); SYNC['stopped'] = True
     except Exception as e:
@@ -365,6 +369,33 @@ def phone_sync():
             if ph and pp.phone_connected(ph): pp.stop_srv(ph)
         except Exception: pass
         SYNC['running'] = False; SYNC_LOCK.release()
+
+REMOVE = {}
+def _find(name):   # library file name → where it is now
+    return BY_NAME().get(name)
+def BY_NAME():
+    if getattr(IDX, 'named', None) is None or IDX.named[0] is not IDX.items: IDX.named = (IDX.items, {os.path.basename(x['path']): x['path'] for x in IDX.items.values()})
+    return IDX.named[1]
+
+def old_videos():
+    ph = _phone_opts()
+    if not ph: return {'error': 'no phone adapter configured'}
+    from adapters import phone_pipeline as pp
+    pl = pp.phone_plan(ph, _find)
+    if not pl: return {'error': 'No phone listing yet. Plug it in and press Sync.'}
+    return dict(pl, pairs=len(pl['pairs']), job=dict(REMOVE))
+
+def remove_from_phone(rows):
+    ph = _phone_opts(); from adapters import phone_pipeline as pp
+    REMOVE.clear(); REMOVE.update(running=True, detail='Starting…')
+    try:
+        REMOVE.update(pp.remove(ph, rows, _find, f"ticked {len(rows)} videos on the Phone page {dt.datetime.now().isoformat(timespec='minutes')}", lambda m: REMOVE.update(detail=m)), detail='Done')
+    except Exception as e: REMOVE.update(error=str(e), detail='Stopped')
+    finally:
+        try:
+            if pp.phone_connected(ph): pp.stop_srv(ph)
+        except Exception: pass
+        REMOVE['running'] = False; SYNC_LOCK.release()
 
 def watcher():
     """Every minute: if files appeared in a watch folder (AirDrop) and nothing else is running, ingest them."""
@@ -418,7 +449,7 @@ class H(BaseHTTPRequestHandler):
             if path == '/api/facets': return self.send(200, facets())
             if path == '/api/config':
                 return self.send(200, {k: CFG.get(k) for k in ('name', 'tagline', 'accent', 'examples')} | {'chapters': [{'name': c['name'], 'color': c.get('color', '#94a3b8')} for c in CFG.get('chapters', [])],
-                                      'me': any(a['type'] == 'phone_pipeline' for a in CFG.get('adapters', [])), 'phone': bool(PHONE), 'library': CFG['library']})
+                                      'me': any(a['type'] == 'phone_pipeline' for a in CFG.get('adapters', [])), 'phone': bool(PHONE), 'ops': list(CFG.get('ops', {})), 'library': CFG['library']})
             if path == '/api/dups':
                 seen, groups = set(), []
                 for i in sorted(IDX.dups, key=lambda i: IDX.items.get(i, {}).get('date', '')):
@@ -458,11 +489,7 @@ class H(BaseHTTPRequestHandler):
                 data = json.load(open(f)) if os.path.exists(f) else []
                 return self.send(200, {'folders': data, 'free_gb': round(shutil.disk_usage('/').free / 1e9, 1), 'pending': not fresh})
             if path == '/api/phone/plan':
-                ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
-                if not ph: return self.send(200, {'error': 'no phone adapter configured'})
-                from adapters import phone_pipeline as pp
-                pl = pp.phone_plan(ph) or {}
-                pl['safe'] = pl.get('safe', [])[:400]; pl['pairs'] = len(pl.get('pairs', [])); return self.send(200, pl)
+                return self.send(200, old_videos())
             if path == '/api/phone/dates':
                 ph = next((a for a in CFG.get('adapters', []) if a['type'] == 'phone_pipeline'), None)
                 if not ph: return self.send(200, {'error': 'no phone adapter configured'})
@@ -514,6 +541,15 @@ class H(BaseHTTPRequestHandler):
                 if not _phone_opts(): return self.send(200, {'error': 'no phone adapter configured'})
                 if not SYNC_LOCK.acquire(blocking=False): return self.send(200, {'error': 'already running'})
                 threading.Thread(target=phone_sync, daemon=True).start(); return self.send(200, {'started': True})
+            if path in ('/api/phone/keep', '/api/phone/remove'):
+                pl = old_videos(); keys = set(b.get('keys') or []); rows = [r for r in pl.get('safe', []) if r['key'] in keys]
+                if not rows or len(rows) != len(keys): return self.send(409, {'error': 'That list is out of date. Look again and tick them once more.'})
+                if path.endswith('keep'):
+                    from adapters import phone_pipeline as pp
+                    return self.send(200, {'kept': pp.keep(_phone_opts(), rows)})
+                if b.get('count') != len(rows): return self.send(409, {'error': 'The number you confirmed does not match the list.'})
+                if not SYNC_LOCK.acquire(blocking=False): return self.send(200, {'error': 'Busy with a sync. Try again when it is done.'})
+                threading.Thread(target=remove_from_phone, args=(rows,), daemon=True).start(); return self.send(200, {'started': True})
             if path == '/api/phone/stop':
                 if SYNC.get('running'): SYNC['stop'] = True
                 return self.send(200, {'stopping': bool(SYNC.get('running'))})
@@ -549,7 +585,7 @@ class H(BaseHTTPRequestHandler):
     def file(self, f):
         if not f or not os.path.isfile(f): return self.send(404, {'error': 'missing'})
         self.send(200, open(f, 'rb').read(), mimetypes.guess_type(f)[0] or 'application/octet-stream')
-    def media(self, f):   # Range streaming (opening a video pulls it from Drive)
+    def media(self, f):   # Range streaming (opening a cloud-only video downloads it)
         size = os.path.getsize(f); rng = self.headers.get('Range'); start, end = 0, size - 1
         if rng:
             m = re.match(r'bytes=(\d*)-(\d*)', rng); start = int(m.group(1) or 0); end = int(m.group(2) or end)

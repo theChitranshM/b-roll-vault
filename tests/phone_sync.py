@@ -1,6 +1,7 @@
 """Phone sync test with a FAKE phone: fake listing, fake tool dir, fake phone_srv (never touches a real phone or real folders).
 Proves: locked phone stops cleanly · copies land in the right place, size-verified · second run copies nothing · refused items are listed
-and skipped · STOP works and resumes · AirDrop folder is ingested once · nothing is ever deleted (every file hash is checked before/after).
+and skipped · STOP works and resumes · AirDrop folder is ingested once · a sync never deletes (every file hash is checked before/after) ·
+only old videos with a checked copy can be ticked, and only the ticked ones leave the (fake) phone.
 Usage: python tests/phone_sync.py"""
 import os, sys, json, subprocess, tempfile, time, urllib.request, shutil, hashlib, random, glob
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PY = sys.executable
@@ -8,7 +9,7 @@ sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 'tests'))
 tmp = tempfile.mkdtemp(prefix='vault-phone-'); lib = f'{tmp}/library'; wd = f'{tmp}/work/phone'; tools = f'{tmp}/tools/phone'; phone = f'{tmp}/phonefiles'
 home = f'{tmp}/home'; arch = f'{tmp}/Phone Photos'; watch = f'{home}/Downloads/AirDrop-phone'
 for d in (lib, wd, f'{wd}/queue', tools, phone, home, watch): os.makedirs(d)
-PAT = f'vault-phone-fake-{os.getpid()}'   # pgrep -f pattern that matches only the fake server below
+PAT = f'{tools}/phone_srv serve'   # pgrep -f pattern that matches only the fake server below
 
 def png(path, rgb, seed):
     rnd = random.Random(seed); w, h = 320, 240; raw = b''
@@ -35,7 +36,7 @@ add_item('IMG_1005.JPG', '202405_a', '2024-05-22', (120, 40, 160), 5)   # the ph
 write_listing(); REFUSE = {'202405_a__IMG_1005.JPG'}; json.dump(sorted(REFUSE), open(f'{tmp}/refuse.json', 'w'))
 for f in ('ingest_state.jsonl', 'inbox_state.jsonl', 'photos_state.jsonl'): open(f'{wd}/{f}', 'w').close()
 
-# --- fake tools (never delete: the fake server only knows mode "get"; any other mode is recorded as a violation) ---
+# --- fake tools (a delete before /tmp/ALLOW exists is recorded as a violation) ---
 open(f'{tools}/phone', 'w').write(f"#!/bin/sh\n[ -f '{tmp}/LOCKED' ] && {{ echo 'device locked'; exit 1; }}\ncp '{tmp}/listing.json' \"$2\"\n")
 open(f'{tools}/evict', 'w').write(f"#!/bin/sh\necho \"$1\" >> '{tmp}/evict.log'\n")
 open(f'{tools}/phone_srv', 'w').write(f"""#!{PY}
@@ -48,7 +49,10 @@ while True:
         if not j.endswith('.job'): continue
         os.rename(f'{{Q}}/{{j}}', f'{{Q}}/{{j}}.running'); job = json.load(open(f'{{Q}}/{{j}}.running'))
         open({tmp + '/jobs.log'!r}, 'a').write(json.dumps(job) + '\\n')
-        if job['mode'] != 'get': open({tmp + '/VIOLATION'!r}, 'w').write(job['mode'])
+        if job['mode'] == 'delete' and os.path.exists({tmp + '/ALLOW'!r}):
+            L = json.load(open({tmp + '/listing.json'!r})); go = [r for r in L if r['key'] in job['keys'] and job['expect'].get(r['key']) == r['size'] and job['approved'].startswith('owner:')]
+            json.dump([r for r in L if r not in go], open({tmp + '/listing.json'!r}, 'w'))
+        elif job['mode'] != 'get': open({tmp + '/VIOLATION'!r}, 'w').write(job['mode'])
         else:
             for k in job['keys']:
                 time.sleep(float(open({tmp + '/delay'!r}).read() or 0) if os.path.exists({tmp + '/delay'!r}) else 0)
@@ -62,16 +66,16 @@ for f in ('phone', 'evict', 'phone_srv'): os.chmod(f'{tools}/{f}', 0o755)
 for cat, rgb in {'red-things': (210, 50, 50), 'blue-things': (50, 70, 210), 'green-things': (50, 190, 80)}.items():
     os.makedirs(f'{lib}/Photos/{cat}/all/2023', exist_ok=True)
     for i in range(14): png(f'{lib}/Photos/{cat}/all/2023/IMG_2023-0{1 + i % 9}-1{i % 9}_120000_{cat}_{i}.png', tuple(min(255, max(0, c + i * 3 - 20)) for c in rgb), i + 7)
-cfg = {'name': 'PHONE', 'library': lib, 'data': f'{tmp}/data', 'port': 8797, 'exclude': ['00_INBOX'], 'chapters': [{'name': 'colours'}],
-       'adapters': [{'type': 'phone_pipeline', 'workdir': wd, 'tools': tools, 'photos_archive': arch, 'srv_pattern': PAT, 'poll': 0.3, 'stop_wait': 1}],
+cfg = {'name': 'PHONE', 'library': lib, 'data': f'{tmp}/data', 'port': 8795, 'exclude': ['00_INBOX'], 'chapters': [{'name': 'colours'}],
+       'adapters': [{'type': 'phone_pipeline', 'workdir': wd, 'tools': tools, 'photos_archive': arch, 'srv_pattern': PAT, 'poll': 0.3, 'stop_wait': 1, 'in_use': f'{tmp}/in-use.json'}],
        'ingest': {'min_free_gb': 0.1, 'auto_conf': 0.9, 'watch': [watch]}, 'tidy': {'roots': [], 'protect': [], 'min_mb': 1}}
 env = dict(os.environ, VAULT_CONFIG=json.dumps(cfg), HOME=home)
 subprocess.run([PY, '-m', 'core.build'], cwd=ROOT, env=env, check=True, capture_output=True)
 subprocess.run([PY, '-m', 'core.autotag', 'train'], cwd=ROOT, env=env, check=True, capture_output=True)
-srv = subprocess.Popen([PY, 'server/vault.py'], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([PY, "server/vault.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=open(f"{tmp}/err.log", "w"))
 
 def call(p, body=None):
-    r = urllib.request.Request(f'http://127.0.0.1:8797{p}', data=json.dumps(body).encode() if body is not None else None, headers={'Content-Type': 'application/json'})
+    r = urllib.request.Request(f'http://127.0.0.1:8795{p}', data=json.dumps(body).encode() if body is not None else None, headers={'Content-Type': 'application/json'})
     return json.load(urllib.request.urlopen(r, timeout=120))
 def run_sync():
     r = call('/api/phone/sync', {}); assert r.get('started'), r
@@ -131,11 +135,41 @@ try:
     assert call('/api/phone/sync')['refused'][0]['arrived'] is True, 'refused item shows as arrived'; assert os.path.exists(f'{watch}/IMG_1005.JPG'), 'AirDrop source stays'
     j = run_sync(); assert call('/api/stats')['total'] == n4 and len(call('/api/queue')['items']) == q4, 'AirDrop file must not be ingested twice'
     only_grew(s3, snapshot(), 'airdrop')
-    print('6. plan is preview only'); assert call('/api/phone/plan').get('safe') is not None
-    for bad in ('/api/phone/delete', '/api/phone/plan/apply'): 
-        try: call(bad, {}); raise AssertionError('delete endpoint exists')
-        except urllib.error.HTTPError as e: assert e.code == 404
-    assert not os.path.exists(f'{tmp}/VIOLATION'), 'the phone server was asked for something other than get'
-    print('PHONE SYNC OK: lock → copy → idempotent → stop/resume → refused + AirDrop → nothing deleted')
+    print('6. what can come off: old videos with a checked copy, never photos')
+    assert not os.path.exists(f'{tmp}/VIOLATION'), 'a sync asked the phone for something other than get'
+    today = time.strftime('%Y-%m-%d')
+    for n in range(1, 10): add_item(f'IMG_20{n:02d}.MOV', '202407_a', '2024-07-0%d' % n, (20 * n, 90, 250 - 20 * n), 30 + n, video=True)
+    add_item('IMG_2050.MOV', '202612_a', today, (10, 200, 10), 60, video=True); write_listing(); run_sync()
+    for it in call('/api/queue')['items']: call('/api/queue/confirm', {'key': it['key'], 'folder': 'red-things/all'})
+    assert call('/api/phone/plan')['safe'] == [], 'no open-edits list yet: everything stays'
+    state = [json.loads(l) for l in open(f'{wd}/ingest_state.jsonl')]; idof = {s['key'].split('__')[-1]: s['id'] for s in state}
+    json.dump([idof['IMG_2001.MOV'], 'IMG_2009.MOV'], open(f'{tmp}/in-use.json', 'w')); pl = call('/api/phone/plan'); names = {x['name'] for x in pl['safe']}
+    assert names == {'IMG_1004.MOV'} | {f'IMG_200{n}.MOV' for n in range(2, 9)}, (names, pl['held'])
+    by = {x['name']: x for x in pl['safe']}
+    def refused(path, body, code, **h):
+        r = urllib.request.Request(f'http://127.0.0.1:8795{path}', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', **h})
+        try: urllib.request.urlopen(r, timeout=30)
+        except urllib.error.HTTPError as e: assert e.code == code, (e.code, code); return
+        raise AssertionError(f'{path} went through')
+    one = [by['IMG_1004.MOV']['key']]
+    refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, **{'Content-Type': 'text/plain'})   # what a form on another site can send
+    refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, Origin='https://evil.example'); refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, Host='evil.example:8795')
+    refused('/api/phone/remove', {'keys': one, 'count': 2}, 409); refused('/api/phone/remove', {'keys': ['202612_a__IMG_2050.MOV'], 'count': 1}, 409)
+    call('/api/phone/keep', {'keys': [by['IMG_2008.MOV']['key']]}); assert 'IMG_2008.MOV' not in {x['name'] for x in call('/api/phone/plan')['safe']}
+    print('7. only the ticked ones leave, by name and size, and a lost copy keeps its original')
+    tick = ['IMG_1004.MOV'] + [f'IMG_200{n}.MOV' for n in range(2, 8)]; keys = [by[n]['key'] for n in tick]; open(f'{tmp}/ALLOW', 'w').close()
+    for i in items:   # the phone renames its folders between listings: IMG_2003 takes the key IMG_1004 had room for
+        if i['name'] == 'IMG_2003.MOV': i['key'] = '202407_b__IMG_2003.MOV'
+    write_listing(); lost = next(p for p in lib_files() if idof['IMG_2002.MOV'] in p); os.rename(lost, f'{tmp}/lost.mov'); 
+    refused('/api/phone/remove', {'keys': keys, 'count': len(keys)}, 409)   # the page is out of date now that a copy is gone
+    keys = [by[n]['key'] for n in tick if n != 'IMG_2002.MOV']; assert call('/api/phone/remove', {'keys': keys, 'count': len(keys)})['started']
+    for _ in range(240):
+        time.sleep(0.5); job = call('/api/phone/plan')['job']
+        if not job['running']: break
+    left = {r['name'] for r in json.load(open(f'{tmp}/listing.json'))}
+    assert job.get('removed') == 6 and not job.get('error'), (job, open(f'{wd}/server.log').read()[-900:])
+    assert left == {i['name'] for i in items} - set(tick) | {'IMG_2002.MOV'}, left
+    assert len(open(f'{wd}/deleted/removed.jsonl').read().splitlines()) == 6 and not os.path.exists(f'{tmp}/VIOLATION')
+    print('PHONE SYNC OK: lock → copy → idempotent → stop/resume → refused + AirDrop → a sync never deletes → only ticked old videos leave')
 finally:
     srv.terminate(); subprocess.run(['pkill', '-f', PAT], capture_output=True); shutil.rmtree(tmp, ignore_errors=True)

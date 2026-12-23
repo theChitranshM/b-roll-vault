@@ -2,7 +2,7 @@
   scan → adapters (optional extra metadata) → thumbnails (QuickLook; cloud files stay online-only) → Apple Vision tags
   (labels, text in image, faces, look vector) → chapters → SQLite + FTS5 → meaning vectors (on-device) + look vectors → duplicates.
 Usage: python -m core.build [--no-thumbs] [--no-vision]   (run from the repo root; needs numpy)"""
-import os, sys, json, re, sqlite3, subprocess, tempfile, importlib, struct, collections, concurrent.futures as cf
+import os, sys, json, re, fcntl, hashlib, sqlite3, subprocess, tempfile, importlib, struct, collections, concurrent.futures as cf
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.config import load
@@ -36,7 +36,7 @@ def thumbs(rows, workers=8, size=480):
         for n, _ in enumerate(ex.map(batch, [todo[i:i + 10] for i in range(0, len(todo), 10)])):
             if n % 50 == 0: log(f'  thumbnails {min(len(todo), (n + 1) * 10)}/{len(todo)}')
 
-def vision(rows):
+def vision(rows, new=True):   # new=False: only what is already saved (--no-vision), never an empty look index
     vf = os.path.join(D, 'vision.jsonl'); have = {}
     if os.path.exists(vf):
         for l in open(vf):
@@ -44,7 +44,7 @@ def vision(rows):
             except Exception: pass
     todo = [r for r in rows if r['id'] not in have and os.path.exists(f"{T}/{r['id']}.jpg")]
     log(f'vision: {len(todo)} to tag ({len(have)} cached)')
-    if todo:
+    if todo and new:
         import threading
         lock = threading.Lock(); out = open(vf, 'a'); done = [0]
         def worker(chunk):
@@ -74,6 +74,7 @@ def chapters(r, rules, refine):
     return r.get('chapter') or rules[-1]['name']
 
 def main():
+    lock = open(os.path.join(D, 'build.lock'), 'w'); fcntl.flock(lock, fcntl.LOCK_EX)   # one rebuild at a time; a second one waits
     rows = scan(CFG['library'], set(CFG.get('exclude', [])), CFG.get('skip_patterns', [r'_orig\.']))
     log(f'scan: {len(rows)} files in {CFG["library"]}')
     for a in CFG.get('adapters', []):
@@ -83,7 +84,7 @@ def main():
             if e: r.update(e); n += 1
         log(f'adapter {a["type"]}: {n} matched')
     if '--no-thumbs' not in sys.argv: thumbs(rows)
-    V = vision(rows) if '--no-vision' not in sys.argv and os.path.exists(f'{TOOLS}/vision') else {}
+    V = vision(rows, '--no-vision' not in sys.argv and os.path.exists(f'{TOOLS}/vision'))
     rules = CFG.get('chapters', [{'name': 'everything'}]); refine = set(CFG.get('refine_chapters', []))
     for r in rows:
         v = V.get(r['id'], {})
@@ -93,13 +94,37 @@ def main():
             w, h = jpeg_size(f"{T}/{r['id']}.jpg"); r['w'], r['h'] = w, h
         if not r.get('orient'): r['orient'] = 'vertical' if r['h'] >= r['w'] else 'horizontal'
         r['chapter'] = chapters(r, rules, refine)
-        r.setdefault('him', 1 if r['faces'] else 0) if not CFG.get('adapters') else r.setdefault('him', 0)
+        r.setdefault('me', 1 if r['faces'] else 0) if not CFG.get('adapters') else r.setdefault('me', 0)
         r['year'] = r['date'][:4]; r['month'] = r['date'][:7]
     cols = ['id', 'name', 'rel', 'path', 'kind', 'category', 'sub', 'chapter', 'year', 'date', 'month', 'season', 'tod', 'light', 'framing',
-            'move', 'mood', 'beat', 'quality', 'him', 'faces', 'place', 'area', 'lat', 'lon', 'orient', 'w', 'h', 'fps', 'dur', 'audio', 'size',
+            'move', 'mood', 'beat', 'quality', 'me', 'faces', 'place', 'area', 'lat', 'lon', 'orient', 'w', 'h', 'fps', 'dur', 'audio', 'size',
             'cloud', 'drive', 'shot', 'tags', 'notes', 'labels', 'ocr', 'used']
-    num = {'him', 'faces', 'lat', 'lon', 'w', 'h', 'fps', 'dur', 'audio', 'size', 'cloud'}
+    num = {'me', 'faces', 'lat', 'lon', 'w', 'h', 'fps', 'dur', 'audio', 'size', 'cloud'}
     db = sqlite3.connect(os.path.join(D, 'vault.db'))
+    w = lambda s: re.sub(r'[_\-/]+', ' ', re.sub(r'^\d+_', '', s or '')).lower()
+    def body(r): return ' '.join(str(x) for x in (r['shot'], r.get('mood'), r.get('notes'), r.get('place'), r.get('area'), w(r['category']),
+        w(r['sub']), w(r['chapter']), r.get('tags'), r.get('light'), r.get('tod'), r.get('season'), r['labels'], 'me myself' if r.get('me') else '',
+        'people person' if r['faces'] else '', r['kind'].lower(), r['year']) if x)
+    ids = [r['id'] for r in rows]
+    texts = [re.sub(r'\s+', ' ', f"{r['shot']}. {r.get('mood','')}. {w(r['sub'])} {w(r['category'])}. {r.get('place','')}. {r.get('notes','')}. {r['labels']}")[:450] for r in rows]
+    marks = [hashlib.sha1(t.encode()).hexdigest()[:16] for t in texts]; M = np.zeros((len(rows), 512), dtype=np.float32); known = {}
+    try:   # a description that hasn't changed keeps its vector, so a refresh after a phone sync takes seconds
+        z = np.load(os.path.join(D, 'text_cache.npz')); known = dict(zip(z['marks'].tolist(), z['vectors']))
+    except Exception: pass
+    todo = [i for i, k in enumerate(marks) if k not in known]
+    for i, k in enumerate(marks):
+        if k in known: M[i] = known[k]
+    out = subprocess.run([f'{TOOLS}/embed'], input='\n'.join(texts[i] for i in todo) + '\n', capture_output=True, text=True).stdout.split('\n') if todo else []
+    for i, line in zip(todo, out):
+        if line.strip(): M[i] = np.array(line.split(), dtype=np.float32); M[i] /= max(np.linalg.norm(M[i]), 1e-9)
+    ok = np.linalg.norm(M, axis=1) > 0; log(f'meaning: {len(todo)} new, {len(rows) - len(todo)} kept')
+    np.savez(os.path.join(D, 'text_cache.npz'), marks=np.array([m for m, g in zip(marks, ok) if g]), vectors=M[ok])
+    L = np.zeros((len(rows), 768), dtype=np.float32)
+    for i, r in enumerate(rows):
+        p = V.get(r['id'], {}).get('print') or []
+        if len(p) == 768: L[i] = p
+    np.save(os.path.join(D, 'vectors.npy'), M); np.save(os.path.join(D, 'look.npy'), L); json.dump(ids, open(os.path.join(D, 'vector_ids.json'), 'w'))
+    # everything slow is done: the database is only busy for the seconds this takes, so the Vault stays usable
     db.executescript(f'''
     DROP TABLE IF EXISTS items; DROP TABLE IF EXISTS fts; DROP TABLE IF EXISTS dups;
     CREATE TABLE items ({", ".join(c + (" REAL" if c in num else " TEXT") + (" PRIMARY KEY" if c == "id" else "") for c in cols)});
@@ -110,23 +135,7 @@ def main():
     CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, note TEXT, liked INT DEFAULT 0);''')
     db.executemany(f'INSERT OR REPLACE INTO items ({",".join(cols)}) VALUES ({",".join("?" * len(cols))})',
                    [tuple((r.get(c) if r.get(c) is not None else (0 if c in num else '')) for c in cols) for r in rows])
-    w = lambda s: re.sub(r'[_\-/]+', ' ', re.sub(r'^\d+_', '', s or '')).lower()
-    def body(r): return ' '.join(str(x) for x in (r['shot'], r.get('mood'), r.get('notes'), r.get('place'), r.get('area'), w(r['category']),
-        w(r['sub']), w(r['chapter']), r.get('tags'), r.get('light'), r.get('tod'), r.get('season'), r['labels'], 'me myself' if r.get('him') else '',
-        'people person' if r['faces'] else '', r['kind'].lower(), r['year']) if x)
     db.executemany('INSERT INTO fts (id, body, ocr) VALUES (?, ?, ?)', [(r['id'], body(r), r['ocr']) for r in rows])
-    ids = [r['id'] for r in rows]
-    texts = [re.sub(r'\s+', ' ', f"{r['shot']}. {r.get('mood','')}. {w(r['sub'])} {w(r['category'])}. {r.get('place','')}. {r.get('notes','')}. {r['labels']}")[:450] for r in rows]
-    out = subprocess.run([f'{TOOLS}/embed'], input='\n'.join(texts) + '\n', capture_output=True, text=True).stdout.split('\n')
-    M = np.zeros((len(rows), 512), dtype=np.float32)
-    for i, line in enumerate(out[:len(rows)]):
-        if line.strip(): M[i] = np.array(line.split(), dtype=np.float32)
-    M /= np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-9)
-    L = np.zeros((len(rows), 768), dtype=np.float32)
-    for i, r in enumerate(rows):
-        p = V.get(r['id'], {}).get('print') or []
-        if len(p) == 768: L[i] = p
-    np.save(os.path.join(D, 'vectors.npy'), M); np.save(os.path.join(D, 'look.npy'), L); json.dump(ids, open(os.path.join(D, 'vector_ids.json'), 'w'))
     # near-duplicates by look (same scene, tiny differences)
     has = np.where(np.linalg.norm(L, axis=1) > 0)[0]; pairs = []
     for s in range(0, len(has), 1000):

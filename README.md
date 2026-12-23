@@ -48,7 +48,9 @@ Needs Python 3 and the Xcode Command Line Tools (`xcode-select --install`). The 
 | `chapters` | your story chapters: `name`, `color`, optional `match` (regex over what's in the shot) and `from`/`to` date windows |
 | `examples` | the example searches shown under the box |
 | `rules` | text rules for the auto-tagger: `[{"match": "receipt|invoice", "folder": "category/sub", "chapter": "optional", "idea": "optional"}]`. `match` is a case-insensitive regex run against the text read in the image (larger frames), Vision labels and the file name. A hit is confident, so the item files itself (shown as "Sorted by rule" in the AI meter); the rule also appears as a labelled `rule: …` suggestion in the queue |
-| `adapters` | optional plug-ins that merge richer metadata you already have (see `adapters/`) |
+| `synonyms` | your own words and what to also look for: `{"home town": "street temple market"}` |
+| `ops` | your own scripts as buttons in the Library tab: `{"file-inbox": ["python3", "~/scripts/file_inbox.py"]}` |
+| `adapters` | optional plug-ins that merge richer metadata you already have (see `adapters/`). `phone_pipeline` also takes `me_tag` (the word your tags use for you) and `approver` |
 
 ## How it works
 
@@ -78,17 +80,21 @@ Plug in a camera or SD card (or drop files in `00_INBOX`) and open the **Ingest*
    **review queue** with its top-3 guesses: one click files it **and teaches the model**. Press *Learn from my choices* to retrain.
 5. **The AI meter** shows how much was done without AI, and how accurate the tagger really is on items it never saw.
 
-Honest numbers (this library, 9,300 items, tested on 297 newer items): broad category right 65%, the right exact folder in its top 3 for 58%.
+Honest numbers (one real library of about 9,000 items, tested on about 300 newer ones): broad category right 65%, the right exact folder in its top 3 for 58%.
 It files by itself only above a confidence line: about half of new items at ~83% category accuracy. Folders are fuzzy by nature — the AI
 taggers that built the first library put near-identical shots in the same subfolder only 49% of the time — so *search*, not folders, is the index.
 `python -m core.autotag eval` re-measures this on your library any time.
 
 ## Phone sync (optional adapter)
 
-With the `phone_pipeline` adapter configured (`workdir`, `tools`, `photos_archive` in your git-ignored `config.json`), the **Phone** tab's **Sync phone** runs the whole pass with per-step status:
-list the phone over USB → copy what is new (photos to the archive folder, videos to the library inbox, size-verified, then made online-only) → read and tag the new items on-device (no AI; unsure ones go to the review queue) → refresh search → update the "could come off the phone" plan.
+**You need your own USB helper for this.** The tab is here, but the small Mac program that talks to the phone (`phone_srv`, `phone` and `evict` in the adapter's `tools` folder) is not in this repo. Without it, leave `adapters` empty: the tab stays hidden and everything else works.
 
-- **Copies only.** Nothing is deleted from the phone, the library or the Mac; the plan is a preview with no delete button.
+With the `phone_pipeline` adapter configured (`workdir`, `tools`, `photos_archive` in your git-ignored `config.json`), the **Phone** tab's **Sync phone** runs the whole pass with per-step status:
+list the phone over USB → copy what is new (photos to the archive folder, videos to the library inbox, size-verified, then made online-only) → read and tag the new items on-device (no AI; unsure ones go to the review queue) → refresh search → update the list of old videos that could come off.
+
+- **A sync only copies.** It never removes anything from the phone, the library or the Mac.
+- **Old videos, only when you say so.** The Phone tab offers videos older than 2 months that have a same-size copy in the library. Photos, recent videos, Live/edited pairs, anything in an open edit (`in_use`, a JSON list of library ids or phone file names) and what you press *Keep* on all stay. Nothing is ticked for you. Removing checks every file again on a fresh listing, takes five first and proves they are gone before the rest. Removal over the cable is permanent on the phone. The cable can't see your favourites or drafts made on the phone.
+- The page and its API answer only to this Mac's own page, so a website open in your browser can't press the button.
 - Items the phone refuses over USB (error -9934) are listed with an **AirDrop these** button that opens the watch folder (`ingest.watch`, default `~/Downloads/AirDrop-phone`). Anything dropped there is copied, verified and tagged automatically.
 - A locked phone stops the run with a plain message; nothing loops. **Stop** ends it after the current item. Press Sync again to resume (a second run copies nothing twice; it stops with a message if the Mac drops under 5 GB free).
 - Backed-up photos are tagged and *copied* into the library; the archive copy is never moved.
@@ -102,7 +108,7 @@ The **Tidy** tab finds what can leave your Mac **without losing anything**, unde
 - *Apply* moves files into a dated folder in the Trash (`~/.Trash/vault-clean-<time>/`) with a manifest, so **Undo** puts every file back. Nothing is deleted.
 - Nothing is pre-selected. Editor folders (e.g. `~/Movies`) get an in-use warning; system folders and `~/Library` are protected.
 - It also shows where the space is, and (with the phone adapter) what could come off a phone: has a size-verified copy, not on your keep list,
-  not recent edit footage, not half of a Live/edited pair. Phone deletion is preview-only here.
+  not recent edit footage, not half of a Live/edited pair. You review them in the Phone tab.
 
 **Grouped review queue.** Queued items that look alike (look-vector cosine similarity, boosted when shot close in time; `ingest.group_sim`, default 0.8) share one card with a thumbnail strip, an item count and pooled top-3 suggestions (members' probabilities averaged). One pick files the whole group (`POST /api/queue/confirm-group {keys, folder}`) and teaches the model with every member; hover a thumbnail and press *only this one* to split it out. `POST /api/queue/rescore` re-scores what is waiting with the current model and rules.
 
@@ -118,8 +124,8 @@ ideas to keywords so new footage is tagged for them. Tests: `python -m unittest 
 ## Make content with it
 
 A 30-second screen-recorded reel, shot by shot:
-1. **Stats**: "9,039 moments. 24.7 hours. Ten years."
-2. Type "late night coding" → instant wall. Then "friends laughing". Then "robot".
+1. **Stats**: your totals (moments, hours, years)
+2. Type "late night coding" → instant wall. Then "friends laughing". Then "rainy night".
 3. **Story** → the timeline lights up by chapter → **Play life wall**.
 4. Paste the reel's own script into **Script → B-roll** → shots appear under every line → copy to the editor.
 

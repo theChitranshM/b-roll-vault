@@ -154,10 +154,12 @@ def ideas_for(v, text_vec=None):
         if any(k.lower() in hay for k in idea.get('keywords', [])): out.append(idea['name'])
     return out
 
-def evaluate(split_id='BR-9039'):
+def evaluate(split_id=None):
+    """Hold back the newest 3% (or everything from split_id on) and measure on it."""
     import sqlite3
     db = sqlite3.connect(os.path.join(D, 'vault.db')); db.row_factory = sqlite3.Row
     items = [dict(r) for r in db.execute('select * from items')]; vision = load_vision()
+    split_id = split_id or sorted(it['id'] for it in items)[int(len(items) * 0.97)]
     test = [it for it in items if it['id'] >= split_id and it['id'] in vision and it.get('category')]
     m = train(items, vision, exclude={t['id'] for t in test}, save=False); P = m.predict(test, vision)
     n = len(test); cat = np.array([p['category'] == t['category'] for p, t in zip(P, test)]); fol = np.array([p['folder'] == f"{t['category']}/{t['sub']}" for p, t in zip(P, test)])
