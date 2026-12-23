@@ -147,11 +147,12 @@ try:
     assert names == {'IMG_1004.MOV'} | {f'IMG_200{n}.MOV' for n in range(2, 9)}, (names, pl['held'])
     by = {x['name']: x for x in pl['safe']}
     def refused(path, body, code, **h):
-        r = urllib.request.Request(f'http://127.0.0.1:8795{path}', data=json.dumps(body).encode(), headers={'Content-Type': 'text/plain', **h})
+        r = urllib.request.Request(f'http://127.0.0.1:8795{path}', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', **h})
         try: urllib.request.urlopen(r, timeout=30)
         except urllib.error.HTTPError as e: assert e.code == code, (e.code, code); return
         raise AssertionError(f'{path} went through')
     one = [by['IMG_1004.MOV']['key']]
+    refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, **{'Content-Type': 'text/plain'})   # what a form on another site can send
     refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, Origin='https://evil.example'); refused('/api/phone/remove', {'keys': one, 'count': 1}, 403, Host='evil.example:8795')
     refused('/api/phone/remove', {'keys': one, 'count': 2}, 409); refused('/api/phone/remove', {'keys': ['202612_a__IMG_2050.MOV'], 'count': 1}, 409)
     call('/api/phone/keep', {'keys': [by['IMG_2008.MOV']['key']]}); assert 'IMG_2008.MOV' not in {x['name'] for x in call('/api/phone/plan')['safe']}

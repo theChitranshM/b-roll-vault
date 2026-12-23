@@ -109,7 +109,7 @@ The **Tidy** tab finds what can leave your Mac **without losing anything**, unde
 **Grouped review queue.** Queued items that look alike (look-vector cosine similarity, boosted when shot close in time; `ingest.group_sim`, default 0.8) share one card with a thumbnail strip, an item count and pooled top-3 suggestions (members' probabilities averaged). One pick files the whole group (`POST /api/queue/confirm-group {keys, folder}`) and teaches the model with every member; hover a thumbnail and press *only this one* to split it out. `POST /api/queue/rescore` re-scores what is waiting with the current model and rules.
 
 Config: `ingest` (inbox, min_free_gb, id_prefix, auto_conf, group_sim, evict_cmd, watch) and `tidy` (roots, protect, min_mb); `ideas` maps your own content
-ideas to keywords so new footage is tagged for them. Tests: `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
+ideas to keywords so new footage is tagged for them. Tests: `python -m unittest discover -s tests -p "test_*.py"` (request guard, no Mac needed), `python tests/smoke.py` (search/index), `python tests/e2e.py` (import → tag → file/queue → learn → tidy → undo) and `python tests/phone_sync.py` (fake phone: lock, copy, idempotent, stop/resume, AirDrop, nothing deleted).
 
 ## Privacy & safety
 
