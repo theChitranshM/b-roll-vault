@@ -127,6 +127,9 @@ try:
     assert any(s['status'] == 'stopped' for s in j['steps']), j['steps']
     os.remove(f'{tmp}/delay'); j = run_sync(); assert all(s['status'] in ('done', 'attention', 'skipped') for s in j['steps']), j['steps']
     assert os.path.exists(f'{arch}/2024/2024-06/202406_a__IMG_1006.JPG') and os.path.exists(f'{arch}/2024/2024-06/202406_a__IMG_1007.JPG')
+    got = set(open(f'{tmp}/data/ledger.jsonl').read().split('"')) | {x['path'] for x in call('/api/queue')['items']}
+    assert all(f'{arch}/2024/2024-06/202406_a__IMG_100{n}.JPG' in got for n in (6, 7)), 'a photo copied before the stop is still tagged after it'
+    assert open(f'{wd}/to_tag.txt').read() == '', 'nothing left to tag'
     only_grew(s2, snapshot(), 'stop/resume')
     print('5. refused list + AirDrop folder (ingested once, same ledger)'); assert [x['name'] for x in call('/api/phone/sync')['refused']] == ['IMG_1005.JPG']
     shutil.copy(f'{phone}/202405_a__IMG_1005.JPG', f'{watch}/IMG_1005.JPG'); s3 = snapshot(); n3 = call('/api/stats')['total']; q3 = len(call('/api/queue')['items'])

@@ -346,7 +346,7 @@ def backup(opts, new, log=lambda m: None, tick=lambda n: None, min_free_gb=5, st
                 if os.path.getsize(f'{d}/{k}') != r['size']: raise RuntimeError(f'size changed while copying {k}')
                 open(f'{R}/{state}', 'a').write(json.dumps({'key': k, 'size': r['size'], 'date': r['date'], 'path': rel}) + '\n')
                 res[kind] += 1; res['bytes'] += r['size']; n += 1; tick(n)
-                if kind == 'photos': res.setdefault('paths', []).append(f'{d}/{k}')
+                if kind == 'photos': open(f'{R}/to_tag.txt', 'a').write(f'{d}/{k}\n')   # on disk, so a stop or a failure can't lose it
             for d in (A, INB): _evict(opts, d)
             log(f"{kind}: {res[kind]} copied")
     if refused:
@@ -404,6 +404,14 @@ def write_airdrop_page(opts):
     open(f'{R}/review/airdrop_needed.html', 'w').write(f"<!doctype html><meta charset=utf-8><title>AirDrop these</title><body style='font:15px system-ui;margin:30px'><h2>The phone would not hand these over by cable ({len(items)})</h2>"
         f"<p>In Photos on the phone, select them, tap Share, AirDrop to this Mac, and save into <b>~/Downloads/AirDrop-phone</b>. Vault picks them up from there. The phone keeps its copies.</p><table cellpadding=6><tr><th align=left>Name</th><th align=left>Date</th><th align=left>Kind</th></tr>{rows}</table>")
 
+
+def to_tag(opts, done=lambda p: False, save=False):
+    """Copied photos still waiting to be tagged. done(path) → already filed, queued or unusable."""
+    p = os.path.expanduser(opts['workdir']) + '/to_tag.txt'
+    if not os.path.exists(p): return []
+    left = photo_paths_to_ingest([x for x in dict.fromkeys(open(p).read().splitlines()) if os.path.exists(x) and not done(x)])
+    if save: open(p + '.new', 'w').write(''.join(x + '\n' for x in left)); os.replace(p + '.new', p)
+    return left
 
 def photo_paths_to_ingest(paths):
     """Backed-up photos worth tagging: skip screenshots (PNG) and the original of an edited pair (the edit is the main file)."""

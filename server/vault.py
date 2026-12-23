@@ -329,6 +329,14 @@ def watch_ingest():
             ingest.wait(ingest.import_source(src['path']))
     return ingest.wait(ingest.process_inbox(FILER, MODEL, vision_known()))
 
+def _tagged():
+    led = ingest.ledger(); q = {x['path'] for x in ingest.load_queue()}
+    return lambda p: p in q or led.get(p, {}).get('state') in ('filed', 'unusable')
+
+def _waiting():   # synced photos that still need tagging
+    ph = _phone_opts(); from adapters import phone_pipeline as pp
+    return pp.to_tag(ph, _tagged()) if ph else []
+
 def phone_sync():
     ph = _phone_opts(); stop = lambda: bool(SYNC.get('stop'))
     SYNC.clear(); SYNC.update(running=True, started=dt.datetime.now().isoformat(timespec='seconds'), steps=[{'name': n, 'status': 'waiting', 'detail': ''} for n in STEPS], done=0, total=0, errors=[])
@@ -341,17 +349,17 @@ def phone_sync():
         L = json.load(open(f"{R}/{lst}")); new = pp.classify_new(ph, L); nn = len(new['photos']) + len(new['videos']) + len(new['live'])
         SYNC['new'] = {k: len(v) for k, v in new.items()}; SYNC['total'] = nn
         step(0, 'done', f"{len(L):,} items on the phone, {nn} new" + (f", {len(new['waiting_airdrop'])} waiting for AirDrop" if new['waiting_airdrop'] else ''))
-        res = {'paths': []}; cur = 1
+        cur = 1
         if nn:
             step(1, 'running'); res = pp.backup(ph, new, lambda m: step(1, 'running', m), lambda n: SYNC.__setitem__('done', n), stop=stop)
             step(1, 'done' if not res['refused'] else 'attention', f"{res['photos']} photos, {res['videos']} videos, {res['live']} live halves copied ({res['bytes'] / 1e9:.1f} GB, size-verified)" + (f"; {len(res['refused'])} refused by the phone: AirDrop them" if res['refused'] else ''))
         else: step(1, 'skipped', 'Nothing new to copy')
         if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
         cur = 2; step(2, 'running')
-        extra = pp.photo_paths_to_ingest(res.get('paths', []))
+        extra = pp.to_tag(ph, _tagged())   # this run's photos, plus any that didn't get tagged last time
         for w in [os.path.expanduser(x) for x in CFG.get('ingest', {}).get('watch', [])]:
             if os.path.isdir(w) and any(True for _ in ingest.media_files(w)): step(2, 'running', 'AirDrop folder…'); st = ingest.import_source(w); ingest.wait(st)
-        q0 = len(ingest.load_queue()); st = ingest.wait(ingest.process_inbox(FILER, MODEL, vision_known(), extra=extra)); q1_ = len(ingest.load_queue())
+        q0 = len(ingest.load_queue()); st = ingest.wait(ingest.process_inbox(FILER, MODEL, vision_known(), extra=extra)); q1_ = len(ingest.load_queue()); pp.to_tag(ph, _tagged(), save=True)
         SYNC['errors'] += st['errors'][:20]
         step(2, 'done' if not st['errors'] else 'attention', f"{st['total']} items read; {q1_ - q0} need your click in the review queue" + (f"; {len(st['errors'])} problems" if st['errors'] else ''))
         if stop(): raise pp.Stopped('Stopped. Press Sync to continue.')
@@ -558,7 +566,7 @@ class H(BaseHTTPRequestHandler):
                 subprocess.run(['open', w]); return self.send(200, {'folder': w})
             if path == '/api/ingest/import':
                 return self.send(200, ingest.import_source(b['path'], on_done=lambda: ingest.process_inbox(FILER, MODEL, vision_known())))
-            if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known()))
+            if path == '/api/ingest/process': return self.send(200, ingest.process_inbox(FILER, MODEL, vision_known(), on_done=_reload, extra=_waiting()))
             if path == '/api/queue/confirm': return self.send(200, confirm_queue(b['key'], b['folder'], b.get('chapter')))
             if path == '/api/queue/confirm-group': return self.send(200, confirm_group(b['keys'], b['folder'], b.get('chapter')))
             if path == '/api/queue/rescore': return self.send(200, ingest.rescore(FILER, MODEL, vision_known()))
