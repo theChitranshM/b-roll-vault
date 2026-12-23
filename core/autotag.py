@@ -129,6 +129,15 @@ def with_rules(p, hits):
              chapter=h['chapter'] or p.get('chapter', ''), top3=(rule_s + [x for x in p.get('top3', []) if x['folder'] not in seen])[:3])
     return p
 
+EDIT_TEXT = 30    # letters read across a clip's frames; raw takes to camera read about 0 to 10
+
+def ask_if_edited(p, rec):
+    """A video with a face and a lot of on-screen text is usually a finished edit (captions, graphics), not footage.
+    It is never filed by itself: it waits in the review queue, where "not b-roll" sets it aside."""
+    if p and p['auto'] and rec.get('kind') == 'Videos' and rec.get('faces') and len((rec.get('ocr') or '').strip()) >= EDIT_TEXT:
+        return dict(p, auto=False)
+    return p
+
 # ---- cheap per-item facts from the thumbnail ----
 def metrics(path):
     """(sharpness, mean brightness) from a 64x64 gray version of the thumbnail."""
