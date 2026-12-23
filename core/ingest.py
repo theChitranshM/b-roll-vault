@@ -243,6 +243,7 @@ def process_inbox(filer, model, vision_known, on_done=None, extra=None):
             if qual == 'poor' and rec['keep_source']: ledger_add(src=f, state='unusable'); continue   # left where it is
             if qual == 'poor':   # black frame / lens covered: set aside (moved, never deleted)
                 os.makedirs(f'{INBOX}/_unusable', exist_ok=True); shutil.move(f, f'{INBOX}/_unusable/{os.path.basename(f)}'); ledger_add(src=f, state='unusable'); st['log'].append(f'unusable {os.path.basename(f)}'); continue
+            p = autotag.ask_if_edited(p, rec)
             if p and p['auto']:
                 try: row = filer(rec, p); ledger_add(src=f, state='filed', id=row['id'], how=p.get('how', 'auto')); continue
                 except Exception as ex: st['errors'].append(f'file {os.path.basename(f)}: {ex}')
@@ -272,6 +273,7 @@ def rescore(filer, model, vision_known=None):
                 p = model.predict([{'id': it['key'], 'kind': rec['kind'], 'date': rec['date'], 'orient': rec['orient']}], {it['key']: v})[0]
             lab = ', '.join(l[0] for l in (v.get('labels') or [])[:8]); hits = rules_for(lab, v.get('text') or '', it['inbox']); p = autotag.with_rules(p, hits)
             if hits: rec['ideas'] = sorted(set(rec.get('ideas', [])) | {h['idea'] for h in hits if h['idea']})
+            p = autotag.ask_if_edited(p, rec)
             if p and p['auto']:
                 row = filer(rec, p); ledger_add(src=it['path'], state='filed', id=row['id'], how=p.get('how', 'auto')); filed.append({'key': it['key'], 'id': row['id'], 'folder': p['folder'], 'rule': p.get('rule', '')}); continue
             if p: it.update(suggest=p['top3'], category=p['category'], chapter=p['chapter'], conf=round(p['category_conf'], 2), probs=p.get('probs', {}), rule=p.get('rule', ''))
