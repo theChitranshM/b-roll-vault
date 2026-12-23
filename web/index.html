@@ -180,7 +180,7 @@ let FACETS={}, STATE={q:'',f:{},offset:0,items:[],sel:new Set()}, KIT={picks:{}}
 
 $('#nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}">${n}</button>`).join('');
 $('#nav').onclick=e=>{const v=e.target.dataset.v;if(v)show(v)};
-function show(v){curView=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+function show(v){if(!$('#v-'+v))v='search';curView=v;$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   history.replaceState(null,'','#'+v);({story:loadStory,stats:loadStats,map:loadMap,bins:loadBins,ops:loadOps,tidy:loadTidy,ingest:loadIngest,clean:loadClean,phone:loadPhone}[v]||(()=>{}))()}
 
 function cardHTML(it,opts={}){return `<div class="card${STATE.sel.has(it.id)?' sel':''}" data-id="${it.id}" title="${esc(it.shot)}">

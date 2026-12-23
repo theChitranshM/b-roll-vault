@@ -5,7 +5,9 @@ import time, json, os, re, sqlite3, subprocess, threading, random, shutil, mimet
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np
 
-import sys
+import sys, ctypes
+if sys.platform == 'darwin':   # a background start may not fetch cloud-only files unless it says so; ffmpeg and the rest inherit this
+    ctypes.CDLL(None).setiopolicy_np(3, 0, 2)   # IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, process, ON
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.config import load as load_cfg
 CFG = load_cfg(); A = CFG['root']; D = CFG['data']; W = f'{A}/web'
